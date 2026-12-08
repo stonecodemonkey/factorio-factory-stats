@@ -9,7 +9,7 @@
 --   /fstats-probe stop        ends a run early and writes the report
 --   /fstats-probe clear       removes the probe's test buttons from machine windows
 --
--- While the test buttons are on, opening a machine, clicking its Factory Stats button
+-- While the test buttons are on, opening a machine and clicking its Factory Stats button
 -- are logged to factory-stats-probe-gui.txt.
 local M = {}
 
