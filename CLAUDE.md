@@ -1,6 +1,6 @@
 # Factory Stats
 
-A Factorio mod, planned Dec 8, 2026: for every crafting machine, whether it is working, starved or blocked and for how long (OEE-style figures per machine), and, when a machine is starved, where its ingredient is going (every machine that consumes that item, how much each takes, and the logistics network's stock). The spec is [docs/spec.md](docs/spec.md) and it is the source of truth. Milestone 0's probe is built (Dec 8, 2026) and waits for a run in the user's own save.
+A Factorio mod, planned Dec 8, 2026: for every crafting machine, whether it is working, starved or blocked and for how long (OEE-style figures per machine), and, when a machine is starved, where its ingredient is going (every machine that consumes that item, how much each takes, and the logistics network's stock). The spec is [docs/spec.md](docs/spec.md) and it is the source of truth. Milestone 0 (the probe, run twice in the user's own save) is done, Dec 8, 2026; findings in spec section 4a. Next is milestone 1: the data layer and unit tests.
 
 ## Layout
 

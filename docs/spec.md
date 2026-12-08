@@ -44,17 +44,17 @@ It answers "how much does my factory make?" and "what is this one machine doing 
 
 ## 4a. Confirmed in game (milestone 0)
 
-The probe ran read-only in the user's own save on Dec 8, 2026 (Factorio 2.1.25, tick 172,648,877): 7,095 crafting machines of 14 kinds on 36 surfaces (5 planets, 31 platforms), sampled for 120 s, 172,800 samples. Report: `factory-stats-probe.txt`.
+The probe ran read-only in the user's own save twice on Dec 8, 2026 (Factorio 2.1.25, ticks 172,648,877 and 172,692,054): 7,095 crafting machines of 14 kinds on 36 surfaces (5 planets, 31 platforms), sampled for 120 s each, 172,800 samples a run. Report: `factory-stats-probe.txt`.
 
 | Question | Answer |
 | --- | --- |
 | Do anchors attach to machine windows? | Yes. A button anchored to `assembling_machine_gui`, `furnace_gui` and `rocket_silo_gui` appeared and took clicks on a biochamber, an electric furnace, assemblers, a foundry and a rocket silo. `on_gui_opened` reports the machine as `entity` with `gui_type` 1 |
 | Is Ctrl + Shift + F free? | **No.** The game uses it for information on the hovered object. The mod ships without a keybinding for now (section 4) |
 | Where are a machine's ingredients? | `defines.inventory.crafter_input`, one name for assemblers, furnaces and silos (also `crafter_output`, `crafter_modules`, `crafter_trash`) |
-| How are fluids read? | **2.1 has no `LuaFluidBox`**: reading `entity.fluidbox` is an error on every machine, and the class page is gone. Fluid storages are read by index: `fluids_count`, `get_fluid(i)`, `get_fluid_box_prototype(i).production_type`. To be confirmed by the second probe run |
-| What does `products_finished` count? | **Crafts, including productivity bonus crafts, not items.** Explosives (2 per craft): 13 crafts, +13. Foundry gears at +50%: 379 crafts and 189 bonus, +570. Steel at +0% on the machine: 7 crafts and 7 bonus, +14 (steel productivity research, which the entity's `productivity_bonus` doesn't include) |
+| How are fluids read? | **2.1 has no `LuaFluidBox`**: reading `entity.fluidbox` is an error on every machine, and the class page is gone. Fluid storages are read by index: `fluids_count`, `get_fluid(i)`, `get_fluid_box_prototype(i).production_type` (`input`, `output`). Confirmed by the second run: a light-oil cracking plant holds water 9.5, light oil 120 and petroleum gas 12 (output) in storages 1 to 3; a coal liquefaction refinery holding 36.8 of 50 steam is short of steam. Reading all of a machine's storages costs 0.34 µs, their production types 0.7 µs |
+| What does `products_finished` count? | **Crafts, including productivity bonus crafts, not items.** Explosives (2 per craft): 13 crafts, +13. Foundry gears at +50%: 379 crafts and 189 bonus, +570. Steel at +0% on the machine: 7 crafts and 7 bonus, +14 (steel productivity research, which the entity's `productivity_bonus` doesn't include). The second run's watched machines had no research bonus, so reading it from `force.recipes[name].productivity_bonus` is still unconfirmed: milestone 1 tests it in a test save |
 | A furnace's recipe | `get_recipe()` returns it while the furnace holds it, even when it's full. When idle and empty it returns nil, and `previous_recipe` names the last one (recyclers: "copper-plate-recycling"). A furnace never used has neither |
-| Naming the missing ingredient | Works for items: a kovarex centrifuge holding 11 of 40 U-235 is short of U-235; a nuclear reactor assembler holding 382 of 500 concrete is short of concrete. Of 43,487 starved samples, 40,170 had one ingredient short and 2,855 several. Fluids read as 0 in this run (the `fluidbox` error), so fluid results wait for the second run |
+| Naming the missing ingredient | Works for items: a kovarex centrifuge holding 11 of 40 U-235 is short of U-235; a nuclear reactor assembler holding 382 of 500 concrete is short of concrete. Of 43,487 starved samples, 40,170 had one ingredient short and 2,855 several. The first run read every fluid as 0 (the `fluidbox` error); with 2.1's reads, the second run had 42,953 starved samples with one ingredient short and 553 with several (2,855 before). Quality recipes come back with their quality (an epic LDS casting, a legendary productivity module 2) |
 
 **Read costs**, average per machine, after taking off pcall's own 0.22 µs: status 0.31 µs, `get_recipe()` 0.38 µs, `products_finished` 0.13 µs, `crafting_speed` 0.13 µs, the input inventory's contents 1.15 µs. Finding all 7,095 machines on every surface took **198 ms** in one tick.
 
@@ -208,7 +208,7 @@ Adapted under the same MIT licence:
 
 | # | Work | Done when |
 | --- | --- | --- |
-| 0 | Probe, read-only in the user's own save: statuses per machine kind; `products_finished` with productivity; a furnace's recipe when idle; input inventories and fluid storages; read costs; the relative GUI anchors; the keybinding | First run Dec 8, 2026: section 4a. Waiting on a second run for fluids and the recipe research bonus, and on a new key |
+| 0 | Probe, read-only in the user's own save: statuses per machine kind; `products_finished` with productivity; a furnace's recipe when idle; input inventories and fluid storages; read costs; the relative GUI anchors; the keybinding | **Done, Dec 8, 2026:** two runs, section 4a. Carried to milestone 1: reading the recipe research productivity bonus |
 | 1 | Data layer and unit tests | Tests pass; the scenes' figures match their known answers |
 | 2 | Window and shortcut; the Machines tab with filters, Show and Info | The scenes' starved and blocked machines are found; Info names what a starved one is short of |
 | 3 | The Items tab: consumers, makers and logistics | Values match the scenes |
