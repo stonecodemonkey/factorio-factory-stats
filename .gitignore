@@ -1,0 +1,10 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+
+# Release builds
+*.zip
+
+# Release output
+dist/
