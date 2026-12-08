@@ -25,7 +25,7 @@ A Factorio mod, planned Dec 8, 2026: for every crafting machine, whether it is w
 
 ## In-game tests
 
-`%APPDATA%\Factorio\modsactory-stats` is a junction to `factory-stats/` here (made Dec 8, 2026), so edits are live (control-side Lua needs a save and reload; `info.json`, `data.lua` and `locale/` need a restart). Results go to `%APPDATA%\Factorio\script-output\`, which Claude reads directly.
+`%APPDATA%\Factorio\mods\factory-stats` is a junction to `factory-stats/` here (made Dec 8, 2026), so edits are live (control-side Lua needs a save and reload; `info.json`, `data.lua` and `locale/` need a restart). Results go to `%APPDATA%\Factorio\script-output\`, which Claude reads directly.
 
 Two kinds of test:
 
