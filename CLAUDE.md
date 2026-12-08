@@ -1,6 +1,6 @@
 # Factory Stats
 
-A Factorio mod, planned Dec 8, 2026: for every crafting machine, whether it is working, starved or blocked and for how long (OEE-style figures per recipe and per machine), and, when a machine is starved, where its ingredient is going (the other machines that consume it and the logistics network's stock). The spec is [docs/spec.md](docs/spec.md) and it is the source of truth. No code yet; next is milestone 0, the probe (spec section 11).
+A Factorio mod, planned Dec 8, 2026: for every crafting machine, whether it is working, starved or blocked and for how long (OEE-style figures per machine), and, when a machine is starved, where its ingredient is going (every machine that consumes that item, how much each takes, and the logistics network's stock). The spec is [docs/spec.md](docs/spec.md) and it is the source of truth. No code yet; next is milestone 0, the probe (spec section 11).
 
 ## Layout
 
@@ -18,6 +18,8 @@ A Factorio mod, planned Dec 8, 2026: for every crafting machine, whether it is w
 - Player features live in the GUI, never in chat commands. Commands are for development only.
 - No dependency on Ratio Combinator or Railnet Health; adapt their code instead (spec section 9).
 - Keep documents as local Markdown in `docs/`.
+- Local only: no GitHub repo and no push until the user asks (decided Dec 8, 2026).
+- The units are machines and items, never recipes: a recipe is a column and a filter (spec section 6, decided Dec 8, 2026).
 - Check API facts at https://lua-api.factorio.com/latest/ and confirm anything undocumented with an in-game probe built by command.
 - `require` only at the top of a file: Factorio refuses it inside an event or command.
 

@@ -1,6 +1,6 @@
 # Factory Stats: specification
 
-Draft 1, Dec 8, 2026. First described as "Item Consumers" in `_research/mod-ideas.md` (outside this repo), renamed Factory Stats and narrowed to manufacturing the same day.
+Draft 2, Dec 8, 2026: machines and items are the units, not recipes (section 6). First described as "Item Consumers" in `_research/mod-ideas.md` (outside this repo), renamed Factory Stats and narrowed to manufacturing the same day.
 
 A Factorio 2.1 mod that answers two questions the game can't: **is each machine working, starved or blocked, and for how long?** and **when a machine is starved, where is its ingredient going?** It treats the factory as an industrial engineer would: every crafting machine is a workstation, its idle time is either a supply problem (starved) or a downstream problem (blocked), and the figures are OEE-style. Every row has a button that takes the player to the machine.
 
@@ -20,9 +20,9 @@ It answers "how much does my factory make?" and "what is this one machine doing 
 
 | Question | The game | Factory Stats |
 | --- | --- | --- |
-| How much of the last hour did my green circuit assemblers spend waiting? | Nothing: status is only "right now" | Working, starved, blocked and down shares, per recipe and per machine |
+| How much of the last hour did this assembler spend waiting? | Nothing: status is only "right now" | Working, starved, blocked and down shares for every machine |
 | What is this starved machine short of? | "Item ingredient shortage" | The ingredient, named |
-| Which machines consume iron gears, and how much each? | Only the surface total | Every machine whose recipe uses it, with its measured rate |
+| Which machines consume iron gears, and how much each? | Only the surface total | Every machine that consumes it, with how much of it each one takes |
 | Where is the logistics network's stock of an item going? | Only the stock in storage | Stock, in flight and requested, beside the machines that consume it |
 | Are my machines running at their rated speed? | Nothing | Crafts finished against crafts possible |
 
@@ -56,7 +56,7 @@ Every entity of the three crafting machine types, on every surface, planets and 
 
 Modded crafting machines are included automatically, since they have the same types.
 
-A machine is grouped by its **recipe and the recipe's quality**: legendary plastic and normal plastic are separate rows. A machine with no recipe is counted, but only as down.
+**The machine is the unit.** Its recipe (with its quality) is something the machine has, shown beside it and used to filter, never a row of its own. A machine with no recipe is counted, but only as down.
 
 ### 5.2 States
 
@@ -73,21 +73,21 @@ A furnace with nothing in its input reports a starved status, as does an assembl
 
 ### 5.3 The figures (OEE)
 
-For each recipe, and each machine, over a window the player picks (5 minutes, 1 hour; later 10 hours):
+For each machine, over a window the player picks (5 minutes or 1 hour):
 
 | Figure | How | Meaning |
 | --- | --- | --- |
 | **Availability** | Samples not down ÷ all samples | The share of time the machine could have run |
 | **Working, starved, blocked** | Each state's samples ÷ samples not down | How the available time was spent, shown as one bar and three percentages. Starved and blocked are the losses this mod is about |
 | **Performance** | Crafts finished ÷ crafts possible | Crafts possible = crafting speed × working time ÷ recipe time. Catches low power and anything else that slows a working machine |
-| **Rate** | Crafts finished × each ingredient's amount, per minute | What the machine or recipe consumes, measured |
+| **Consumption** | Crafts finished × each ingredient's amount, per minute | How much of each item and fluid the machine takes, measured. Section 6.2 is built from it |
 | **Short of** | The ingredient most often missing when starved | Named, with its share of starved samples |
 
-OEE's third factor, quality (good parts ÷ all parts), doesn't apply: every craft is good. Factorio's quality tiers are a different thing; they appear only as part of the recipe (5.1).
+OEE's third factor, quality (good parts ÷ all parts), doesn't apply: every craft is good. Factorio's quality tiers are a different thing; they appear only as part of the machine's recipe (5.1).
 
 Crafting machines count their finished crafts (`products_finished`), so rates are measured, and include modules, beacons and productivity without the mod working them out. Milestone 0 confirms whether a productivity bonus craft adds to the count; if it does, ingredient rates are worked out from normal crafts only.
 
-**A recipe both starved and blocked** points to a ratio problem (too many or too few machines for their neighbours), not a shortage. The overview marks it.
+**A machine both starved and blocked** over the window points to a ratio problem (too many or too few machines for its neighbours), not a shortage. The Machines tab marks it.
 
 ### 5.4 Naming the missing ingredient
 
@@ -95,40 +95,34 @@ The game says a machine is starved, not of what. On a starved sample, the mod co
 
 ## 6. The window
 
-One window, in the game's style, with a surface picker (default: the player's surface), a window picker (5 min, 1 h) and three tabs. Each player has their own tab, sort order, surface and window. Refreshed every 5 seconds while open, writing only the cells that change, as Railnet Health does.
+One window, in the game's style, with a surface picker (default: the player's surface), a window picker (5 min, 1 h) and two tabs: **Machines** answers the OEE question, **Items** answers "where is it being consumed?". Each player has their own tab, sort order, filters, surface and window. Refreshed every 5 seconds while open, writing only the cells that change, as Railnet Health does.
 
-### 6.1 Overview (the default tab)
+### 6.1 Machines (the default tab)
 
-One row per recipe and quality on the surface, sortable by any column:
+One row per machine on the surface. A factory has thousands, so the tab shows the first 50 rows of the current sort and counts the rest, as Railnet Health's Problems tab does; the filters narrow it to the machines that matter.
 
 | Column | Shows |
 | --- | --- |
-| Recipe | Icon and name, with the quality |
-| Machines | How many machines are set to it |
+| Machine | Its icon, with a Show button (remote view at the machine) |
+| Recipe | Icon and quality |
+| Now | Its state at the last sample, and for how long (from consecutive samples) |
 | Availability | % |
-| Working / Starved / Blocked | One three-colour bar, with the percentages in its tooltip |
+| Working / Starved / Blocked | One three-colour bar, with the percentages and the sample count in its tooltip |
 | Performance | % |
-| Short of | The most common missing ingredient, with an icon |
-| Output | Crafts per minute, and the main product per minute |
+| Short of | The ingredient most often missing when it was starved, with its share |
 
-Clicking a row opens the recipe's detail below: its machines (section 6.2's columns), and each ingredient with its consumption rate and how often it was the missing one.
+- **Sort** by any column. The default puts the worst first: most time starved or blocked.
+- **Filters:** state now (starved, blocked, down), machine type, and a recipe or ingredient picker ("only machines making green circuits", "only machines that use copper cable").
+- **Totals** above the table, for the machines the filters leave: their average availability, state bar and performance. This is the only place machines are added together, and it follows whatever the player filtered, so a recipe total is just the recipe filter.
+- Clicking a row opens the machine's detail below: each ingredient with its consumption per minute and how often it was the missing one; **Short of** links to the Items tab for that ingredient.
 
-### 6.2 Problems
+### 6.2 Items
 
-The machines that are starved or blocked right now, longest first, in two sections that fold:
+Pick one item or fluid, with its quality, or arrive from a machine's **Short of**.
 
-- **Starved:** machine, recipe, short of, starved for how long (from consecutive samples), and its share of time starved over the window.
-- **Blocked:** machine, recipe, blocked for how long, share of time blocked.
-
-Each row has a **Show** button (remote view at the machine) and an **Ingredient** button that opens tab 6.3 on the item it is short of. With many problems, the lists keep the rows shown (50 per section) and count the rest.
-
-### 6.3 Item
-
-Pick an item or fluid (with quality), or arrive from the Problems tab.
-
-- **Consumers:** every recipe on the surface that uses it, with machines, measured rate and share of the total. Expand a recipe to see its machines, each with its state, rate and Show button.
-- **Logistics** (items only): for each logistic network on the surface that holds or requests it: the stock in storage, the amount in flight, and the total requested by requester and buffer chests, with the number of chests. When arriving from a starved machine, the network that machine is in comes first.
-- **Makers:** the recipes on the surface that produce it, with their state bar and rate. This is the other half of "why is it short?": the makers may be starved themselves.
+- **Consumers:** one row per machine that consumes it: the machine and Show button, its recipe, **how much of this item it took per minute** over the window, its share of the surface's total, and its state bar. Sorted by consumption, largest first, so the top rows are where the item goes. The surface total heads the list.
+- **Makers:** one row per machine that makes it, the same columns with production instead of consumption. The other half of "why is it short?": the makers may be starved themselves.
+- **Logistics** (items only): for each logistic network on the surface that holds or requests the item: the stock in storage, the amount in flight, and the total requested by requester and buffer chests, with the number of chests. Arriving from a starved machine, the network that machine is in comes first.
 
 Matching requester chests to the machines they feed (by following inserters) is later (section 12).
 
@@ -143,13 +137,13 @@ There are no events for status changes, so the data layer polls. It is built to 
 | **Recipe** | With each status sample | `get_recipe()`, or a furnace's `previous_recipe` when idle; a change of recipe starts the machine's figures afresh |
 | **Missing ingredient** | Only on starved samples | Section 5.4 |
 | **Crafts finished** | Once a minute per machine, spread over the ticks | `products_finished` and the current crafting speed; the difference since the last read is the crafts. A change of recipe discards that difference |
-| **Logistics** | Only while tab 6.3 is open, every 5 s | Read for one item |
+| **Logistics** | Only while the Items tab is open, every 5 s | Read for one item |
 
 **Sampling and aliasing.** A machine sampled at a fixed period could fall in step with a clocked build (a circuit that runs it on a 5-second cycle) and report a share that is far off. Each round therefore visits the machines in a new order, shuffled with the game's deterministic random generator, so samples land at different points in any cycle.
 
-**How many samples are enough.** At one sample every 5 seconds, an hour gives 720 samples per machine; a share is then within about ±4% (95%). A recipe with 20 machines has 20 times as many. Figures with fewer than 30 samples are shown greyed, with the count in the tooltip.
+**How many samples are enough.** At one sample every 5 seconds, an hour gives 720 samples per machine; a share is then within about ±4% (95%). Totals over many machines (6.1's filtered totals, 6.2's surface total) have as many samples as their machines together. Figures with fewer than 30 samples are shown greyed, with the count in the tooltip.
 
-**Memory.** Per machine: its last state and since when, its recipe, the last `products_finished`, and its counts in the current 5-minute bucket. Per recipe and quality per surface: a ring of twelve 5-minute buckets (the hour), each holding the four state counts, the crafts finished, the crafts possible and the missing-ingredient counts. Per-machine history beyond the current bucket is kept only for the 5-minute window plus a running share for the hour (an exponentially weighted share), so memory grows with machines, not with time. Milestone 1 estimates the size, as Railnet Health's tests do.
+**Memory.** Both tabs need history per machine, so that is where it lives. Per machine: its last state and since when, its recipe, the last `products_finished`, and a ring of twelve 5-minute buckets (the hour). Each bucket holds the four state counts packed into one number (at most 60 samples each, so 6 bits each), the crafts finished, the crafts possible and the missing-ingredient counts (only for ingredients that were missing). Consumption per item is worked out from a machine's crafts and its recipe when the Items tab is open, so nothing is stored per item. At 10,000 machines that is about 400,000 numbers; milestone 1 measures the real size, as Railnet Health's tests do. If it is too large, the hour falls back to a running (exponentially weighted) share per machine.
 
 **Targets** (to be confirmed in milestone 0, measured in milestone 4):
 
@@ -173,7 +167,7 @@ Adapted under the same MIT licence:
 
 ## 10. Testing
 
-- **Unit tests** outside the game with lupa (Lua 5.2), against a mock of the game: state sorting, bucket rollover, shares and their sample counts, performance, rates, recipe changes, the missing ingredient, removed machines, and a memory estimate.
+- **Unit tests** outside the game with lupa (Lua 5.2), against a mock of the game: state sorting, bucket rollover, shares and their sample counts, performance, consumption per item, recipe changes, the missing ingredient, removed machines, and a memory estimate.
 - **In-game probes** for every API fact the design depends on, starting with milestone 0.
 - **Scenes** built by command for known answers: an assembler line with a starved stage, a blocked stage and a balanced one; a furnace column running out of ore; a chemical plant short of a fluid; a requester chest and a starved assembler on one logistic network.
 - **A stress factory** built by command on a lab surface, with 10,000 machines in a mix of states, for section 7's targets.
@@ -185,8 +179,8 @@ Adapted under the same MIT licence:
 | --- | --- | --- |
 | 0 | Probe: the statuses each machine type reports in each situation; `products_finished` on assemblers, furnaces, recyclers and silos, and with productivity; a furnace's recipe when idle; reading input inventories and fluid boxes; the cost of a status read, a recipe read and a `products_finished` read; the relative GUI anchors; the keybinding | Sections 5.2, 5.3, 5.4, 4 and 7's cap are settled from measurements |
 | 1 | Data layer and unit tests | Tests pass; the scenes' figures match their known answers |
-| 2 | Window, shortcut, keybinding; Overview and Problems tabs with Show | The scenes' problems are found and named |
-| 3 | Item tab with consumers, makers and logistics | Values match the scenes |
+| 2 | Window, shortcut, keybinding; the Machines tab with filters and Show | The scenes' starved and blocked machines are found, with what they are short of |
+| 3 | The Items tab: consumers, makers and logistics | Values match the scenes |
 | 4 | Cost measured at 10,000 machines; release 1.0 | Targets in section 7 met; then the user uses it in their own builds before any release |
 
 ## 12. Open questions and later
