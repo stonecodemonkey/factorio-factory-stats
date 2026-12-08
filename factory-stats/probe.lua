@@ -18,7 +18,7 @@ local PERIOD = 300          -- ticks between two samples of one machine (5 s), a
 local DEFAULT_SECONDS = 120
 local WATCH_EACH = 20       -- machines with and without productivity read every tick
 local MIN_CRAFT_TICKS = 15  -- watched machines need crafts this long, so no craft is missed
-local EXAMPLES = 25
+local EXAMPLES = 40
 local BENCH_MAX = 20000     -- machines read per cost measurement
 local FILE = "factory-stats-probe.txt"
 local GUI_FILE = "factory-stats-probe-gui.txt"
@@ -31,6 +31,7 @@ local RUN = nil
 -- Spec section 5.2, draft 1. Anything not listed is reported as Other.
 local STATE_OF = {
   working = "working", normal = "working", low_power = "working",
+  preparing_rocket_for_launch = "working", launching_rocket = "working",
   item_ingredient_shortage = "starved", fluid_ingredient_shortage = "starved",
   no_ingredients = "starved", no_input_fluid = "starved",
   waiting_for_source_items = "starved", missing_required_fluid = "starved",
@@ -110,6 +111,14 @@ local function recipe_of(e)
   return nil
 end
 
+-- A fluid storage's production type ("input", "output", "input-output", "none"), or "?".
+local function box_kind(e, i)
+  local ok, p = pcall(e.get_fluid_box_prototype, i)
+  if not ok or not p then return "?" end
+  if p.object_name ~= "LuaFluidBoxPrototype" and p[1] then p = p[1] end
+  return tostring(p.production_type)
+end
+
 -- Each ingredient with what the machine holds of it; those under one craft's worth are short.
 local function ingredients_check(e, recipe, quality)
   local short, have = {}, {}
@@ -124,10 +133,12 @@ local function ingredients_check(e, recipe, quality)
         n = c
       end
     else
-      local fb = get(e, "fluidbox")
-      for i = 1, fb and #fb or 0 do
-        local f = fb[i]
-        if f and f.name == ing.name then n = n + f.amount end
+      -- 2.1: no LuaFluidBox; fluid storages are read by index from the entity.
+      for i = 1, get(e, "fluids_count") or 0 do
+        if box_kind(e, i) ~= "output" then
+          local f = e.get_fluid(i)
+          if f and f.name == ing.name then n = n + f.amount end
+        end
       end
     end
     if n < ing.amount then short[#short + 1] = ing.name end
@@ -137,19 +148,14 @@ local function ingredients_check(e, recipe, quality)
 end
 
 local function fluidbox_layout(e)
-  local fb = get(e, "fluidbox")
-  if not fb then return "no fluidbox (reading it is an error)" end
+  local n = get(e, "fluids_count")
+  if not n then return "fluids_count unreadable" end
   local parts = {}
-  for i = 1, #fb do
-    local ok, p = pcall(fb.get_prototype, i)
-    if ok and p then
-      if p.object_name ~= "LuaFluidBoxPrototype" and p[1] then p = p[1] end
-      parts[#parts + 1] = string.format("%d:%s", i, tostring(p.production_type))
-    else
-      parts[#parts + 1] = string.format("%d:?", i)
-    end
+  for i = 1, n do
+    local f = e.get_fluid(i)
+    parts[#parts + 1] = string.format("%d:%s(%s)", i, box_kind(e, i), f and (f.name .. " " .. math.floor(f.amount)) or "empty")
   end
-  return #fb == 0 and "none" or table.concat(parts, " ")
+  return n == 0 and "none" or table.concat(parts, " ")
 end
 
 local function say(player, text)
@@ -247,8 +253,10 @@ local function start(player, seconds)
   out("crafting_progress: ", p, f)
   p, n, f = bench(list, function(e) local i = input_inventory(e); if i then local _ = i.get_contents() end end)
   out("input inventory get_contents(): ", p, f)
-  p, n, f = bench(list, function(e) local fb = e.fluidbox; for i = 1, #fb do local _ = fb[i] end end)
-  out("all fluid boxes: ", p, f)
+  p, n, f = bench(list, function(e) for i = 1, e.fluids_count do local _ = e.get_fluid(i) end end)
+  out("all fluid storages (fluids_count, get_fluid each): ", p, f)
+  p, n, f = bench(list, function(e) for i = 1, e.fluids_count do local _ = box_kind(e, i) end end)
+  out("all fluid storages' production type: ", p, f)
   p, n, f = bench(list, function(e) local r, q = recipe_of(e); if r then ingredients_check(e, r, q) end end)
   out("naming the missing ingredient (recipe plus inputs): ", p, f)
   out("")
@@ -267,6 +275,10 @@ local function start(player, seconds)
           if prod then with_prod = with_prod + 1 else without = without + 1 end
           watch[#watch + 1] = {
             e = e, recipe = r.name, prod = get(e, "productivity_bonus") or 0,
+            recipe_prod = (function()
+              local ok, v = pcall(function() return force.recipes[r.name].productivity_bonus end)
+              return ok and v or 0
+            end)(),
             pf = get(e, "products_finished") or 0, progress = get(e, "crafting_progress") or 0,
             bonus = get(e, "bonus_progress") or 0,
             crafts = 0, bonus_crafts = 0, where = gps(e), name = e.name,
@@ -285,7 +297,7 @@ local function start(player, seconds)
     counts = {},          -- machine name -> status name -> samples
     samples = 0, sample_ticks = 0,
     profiler = helpers.create_profiler(true),
-    starved = {}, starved_shortfalls = {}, idle_furnaces = {}, layouts = {}, errors = {}, shown = {},
+    starved = {}, starved_shortfalls = {}, idle_furnaces = {}, layouts = {}, errors = {}, shown = {}, per_name = {},
     watch = watch,
   }
   say(player, string.format("watching %d crafting machines for %d s (%d samples a tick, %d machines read every tick). Keep playing; the report goes to script-output/%s.",
@@ -307,7 +319,9 @@ local function sample(run, e)
     if r then
       local short, have = ingredients_check(e, r, q)
       inc(run.starved_shortfalls, #short == 0 and "none found" or (#short == 1 and "one" or "several"))
-      if #run.starved < EXAMPLES and not run.shown["s" .. (e.unit_number or gps(e))] then
+      run.per_name[name] = run.per_name[name] or 0
+      if #run.starved < EXAMPLES and run.per_name[name] < 3 and not run.shown["s" .. (e.unit_number or gps(e))] then
+        run.per_name[name] = run.per_name[name] + 1
         run.shown["s" .. (e.unit_number or gps(e))] = true
         run.starved[#run.starved + 1] = string.format("%s %s, %s (%s, %s): status %s; short of %s; holds %s",
           name, gps(e), r.name, nm(q), from, status, #short == 0 and "NOTHING" or table.concat(short, ", "), table.concat(have, ", "))
@@ -376,8 +390,9 @@ local function finish()
   for _, w in ipairs(run.watch) do
     if w.e.valid then
       local delta = (get(w.e, "products_finished") or 0) - w.pf
-      out(string.format("  %s %s %s, productivity +%d%%, %g per craft: crafts %d, bonus %d, products_finished +%d",
-        w.name, w.where, w.recipe, math.floor(w.prod * 100 + 0.5), w.products, w.crafts, w.bonus_crafts, delta))
+      out(string.format("  %s %s %s, productivity: entity +%d%%, recipe research +%d%%; %g per craft: crafts %d, bonus %d, products_finished +%d",
+        w.name, w.where, w.recipe, math.floor(w.prod * 100 + 0.5), math.floor(w.recipe_prod * 100 + 0.5),
+        w.products, w.crafts, w.bonus_crafts, delta))
     end
   end
   out("")

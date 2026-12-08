@@ -38,9 +38,42 @@ It answers "how much does my factory make?" and "what is this one machine doing 
 
 ## 4. Opening it
 
-- **A shortcut-bar button** and **a keybinding**, Ctrl + Shift + F (check for clashes with the game's and Railnet Health's in milestone 0), open and close the window from anywhere.
+- **A shortcut-bar button** and **a keybinding**, a key still to choose (Ctrl + Shift + F is taken by the game, section 4a), open and close the window from anywhere.
 - **From a machine's window:** a small panel anchored to crafting machine windows (`relative_gui_type.assembling_machine_gui`, `furnace_gui`, `rocket_silo_gui`) with a Factory Stats button that opens the window on that machine. To confirm in milestone 0.
 - **No entity.** Nothing to place.
+
+## 4a. Confirmed in game (milestone 0)
+
+The probe ran read-only in the user's own save on Dec 8, 2026 (Factorio 2.1.25, tick 172,648,877): 7,095 crafting machines of 14 kinds on 36 surfaces (5 planets, 31 platforms), sampled for 120 s, 172,800 samples. Report: `factory-stats-probe.txt`.
+
+| Question | Answer |
+| --- | --- |
+| Do anchors attach to machine windows? | Yes. A button anchored to `assembling_machine_gui`, `furnace_gui` and `rocket_silo_gui` appeared and took clicks on a biochamber, an electric furnace, assemblers, a foundry and a rocket silo. `on_gui_opened` reports the machine as `entity` with `gui_type` 1 |
+| Is Ctrl + Shift + F free? | **No.** The game uses it for information on the hovered object. A new key is needed (section 4) |
+| Where are a machine's ingredients? | `defines.inventory.crafter_input`, one name for assemblers, furnaces and silos (also `crafter_output`, `crafter_modules`, `crafter_trash`) |
+| How are fluids read? | **2.1 has no `LuaFluidBox`**: reading `entity.fluidbox` is an error on every machine, and the class page is gone. Fluid storages are read by index: `fluids_count`, `get_fluid(i)`, `get_fluid_box_prototype(i).production_type`. To be confirmed by the second probe run |
+| What does `products_finished` count? | **Crafts, including productivity bonus crafts, not items.** Explosives (2 per craft): 13 crafts, +13. Foundry gears at +50%: 379 crafts and 189 bonus, +570. Steel at +0% on the machine: 7 crafts and 7 bonus, +14 (steel productivity research, which the entity's `productivity_bonus` doesn't include) |
+| A furnace's recipe | `get_recipe()` returns it while the furnace holds it, even when it's full. When idle and empty it returns nil, and `previous_recipe` names the last one (recyclers: "copper-plate-recycling"). A furnace never used has neither |
+| Naming the missing ingredient | Works for items: a kovarex centrifuge holding 11 of 40 U-235 is short of U-235; a nuclear reactor assembler holding 382 of 500 concrete is short of concrete. Of 43,487 starved samples, 40,170 had one ingredient short and 2,855 several. Fluids read as 0 in this run (the `fluidbox` error), so fluid results wait for the second run |
+
+**Read costs**, average per machine, after taking off pcall's own 0.22 µs: status 0.31 µs, `get_recipe()` 0.38 µs, `products_finished` 0.13 µs, `crafting_speed` 0.13 µs, the input inventory's contents 1.15 µs. Finding all 7,095 machines on every surface took **198 ms** in one tick.
+
+**The sampling** (24 machines a tick for a 5-second period) cost **0.12 ms a tick** on average, over the 0.1 ms target. It included the probe's own extras (examples, map tags, failed fluid reads, which raise errors), but naming the missing ingredient on every starved sample, a quarter of all samples, is the expensive part.
+
+**What a real factory looks like.** Shares of samples per machine kind:
+
+| Machine | Blocked (output full) | Working | Starved | Down |
+| --- | --- | --- | --- | --- |
+| Electric furnace | 93% | 4% | 2% | — |
+| Assembling machine 3 | 72% | 17% | 10% | 1% |
+| Chemical plant | 68% | 24% | 7% | 2% |
+| Foundry | 57% | 40% | 2% | — |
+| Crusher | 26% | 18% | 49% | 6% |
+| Recycler | 2% | 31% | 68% | — |
+| Biochamber | 30% | 28% | 17% | 24% |
+| Rocket silo | 98% (waiting to launch) | 2% | — | — |
+
+Most machines in a well-built factory are blocked most of the time, because their output is buffered and the demand is met. That is not a loss, and the window must not present it as one (section 12, question 6). Recyclers on scrap are starved by design.
 
 ## 5. The machines
 
@@ -64,7 +97,7 @@ Each sample reads the machine's `status` and sorts it into one of four states. T
 
 | State | Statuses | Meaning |
 | --- | --- | --- |
-| **Working** | `working`, `normal`, `low_power` | Crafting. Low power slows a machine without stopping it, so it shows up in performance (5.3), not here |
+| **Working** | `working`, `normal`, `low_power`, `preparing_rocket_for_launch`, `launching_rocket` | Crafting. Low power slows a machine without stopping it, so it shows up in performance (5.3), not here |
 | **Starved** | `item_ingredient_shortage`, `fluid_ingredient_shortage`, `no_ingredients`, `no_input_fluid`, `waiting_for_source_items`, `missing_required_fluid` | Waiting for input |
 | **Blocked** | `full_output`, `full_burnt_result_output`, `waiting_for_space_in_destination`, `waiting_to_launch_rocket` | Waiting for its output to be taken away |
 | **Down** | `no_power`, `no_fuel`, `no_recipe`, `recipe_not_researched`, `disabled_by_control_behavior`, `disabled_by_script`, `marked_for_deconstruction`, `frozen` | Not a supply chain problem |
@@ -85,13 +118,13 @@ For each machine, over a window the player picks (5 minutes or 1 hour):
 
 OEE's third factor, quality (good parts ÷ all parts), doesn't apply: every craft is good. Factorio's quality tiers are a different thing; they appear only as part of the machine's recipe (5.1).
 
-Crafting machines count their finished crafts (`products_finished`), so rates are measured, and include modules, beacons and productivity without the mod working them out. Milestone 0 confirms whether a productivity bonus craft adds to the count; if it does, ingredient rates are worked out from normal crafts only.
+Crafting machines count their finished crafts (`products_finished`), so rates are measured, and include modules and beacons without the mod working them out. The count includes productivity bonus crafts (section 4a), which consume nothing, so a machine's normal crafts are its count ÷ (1 + its productivity), where productivity is the entity's `productivity_bonus` plus the recipe's research bonus (`force.recipes[name].productivity_bonus`); products use the count as it is.
 
 **A machine both starved and blocked** over the window points to a ratio problem (too many or too few machines for its neighbours), not a shortage. The Machines tab marks it.
 
 ### 5.4 Naming the missing ingredient
 
-The game says a machine is starved, not of what. On a starved sample, the mod compares the recipe's ingredients with the machine's input inventory and fluid boxes; any ingredient with less than one craft's worth is the one it is short of. If several are short, each is counted. This read happens only on starved samples, which keeps its cost in proportion to the problem.
+The game says a machine is starved, not of what. The mod compares the recipe's ingredients with the machine's input inventory (`crafter_input`) and its input fluid storages; any ingredient with less than one craft's worth is the one it is short of. If several are short, each is counted. Milestone 0 showed this is the expensive read, so it happens **once per starved spell**: when a sample finds a machine starved that wasn't at its last sample. The ingredient named then stands for the whole spell.
 
 ## 6. The window
 
@@ -132,10 +165,10 @@ There are no events for status changes, so the data layer polls. It is built to 
 
 | Work | When | How |
 | --- | --- | --- |
-| **The machine list** | Built once per surface (`find_entities_filtered` by the three types) at install or configuration change; then kept by build, remove, clone and surface events | Never scanned again |
+| **The machine list** | Built at install or configuration change, one surface per tick (a single scan of 7,095 machines on 36 surfaces took 198 ms); then kept by build, remove, clone and surface events | Never scanned again |
 | **Status samples** | Every tick, a few machines | Round robin over the list. The number per tick is the machine count ÷ the sampling period (default 5 s, 300 ticks), capped by a map setting (default 50 a tick, to be set from the milestone 0 cost). Above the cap, each machine is sampled less often, and the window says so |
 | **Recipe** | With each status sample | `get_recipe()`, or a furnace's `previous_recipe` when idle; a change of recipe starts the machine's figures afresh |
-| **Missing ingredient** | Only on starved samples | Section 5.4 |
+| **Missing ingredient** | Only when a machine becomes starved | Section 5.4 |
 | **Crafts finished** | Once a minute per machine, spread over the ticks | `products_finished` and the current crafting speed; the difference since the last read is the crafts. A change of recipe discards that difference |
 | **Logistics** | Only while the Items tab is open, every 5 s | Read for one item |
 
@@ -177,7 +210,7 @@ Adapted under the same MIT licence:
 
 | # | Work | Done when |
 | --- | --- | --- |
-| 0 | Probe: the statuses each machine type reports in each situation; `products_finished` on assemblers, furnaces, recyclers and silos, and with productivity; a furnace's recipe when idle; reading input inventories and fluid boxes; the cost of a status read, a recipe read and a `products_finished` read; the relative GUI anchors; the keybinding | Sections 5.2, 5.3, 5.4, 4 and 7's cap are settled from measurements |
+| 0 | Probe, read-only in the user's own save: statuses per machine kind; `products_finished` with productivity; a furnace's recipe when idle; input inventories and fluid storages; read costs; the relative GUI anchors; the keybinding | First run Dec 8, 2026: section 4a. Waiting on a second run for fluids and the recipe research bonus, and on a new key |
 | 1 | Data layer and unit tests | Tests pass; the scenes' figures match their known answers |
 | 2 | Window, shortcut, keybinding; the Machines tab with filters and Show | The scenes' starved and blocked machines are found, with what they are short of |
 | 3 | The Items tab: consumers, makers and logistics | Values match the scenes |
@@ -190,3 +223,5 @@ Adapted under the same MIT licence:
 3. Links from Railnet Health stations or Platform Health deliveries to the machines that consume what they carry.
 4. Whether a "Show on map" overlay (tinting starved machines) is worth it, or whether alt-mode's icons are enough.
 5. Belts are out of scope (decided Dec 8, 2026).
+6. **Blocked is mostly not a problem.** In the user's factory most machines are blocked most of the time, because buffers are full and demand is met (section 4a). The default sort can't be "most time starved or blocked", or every row would be a healthy furnace. Options: sort by starved by default and show blocked as a neutral colour; or split blocked into *output full, demand met* versus *blocked while something downstream is starved*, which needs knowing what consumes the output. To discuss.
+7. The keybinding: Ctrl + Shift + F is taken by the game.

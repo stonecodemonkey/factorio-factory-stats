@@ -61,8 +61,11 @@ local function inventory(contents)
     get_contents = function() return {} end,
   }
 end
+local next_unit = 0
 local function machine(name, kind, status, r, contents, fluid, prod)
+  next_unit = next_unit + 1
   local e = {
+    unit_number = next_unit,
     valid = true, name = name, type = kind, status = status, surface = surface, position = { x = 1.5, y = 2.5 },
     products_finished = 10, crafting_speed = 1.25, crafting_progress = 0.5, bonus_progress = 0, productivity_bonus = prod or 0,
     object_name = "LuaEntity",
@@ -70,13 +73,11 @@ local function machine(name, kind, status, r, contents, fluid, prod)
   e.get_recipe = function() return r, r and "normal" or nil end
   e.get_inventory = function() return inventory(contents or {}) end
   local mt = {}
-  if fluid then
-    e.fluidbox = setmetatable({ fluid }, { __len = function() return 1 end })
-    e.fluidbox.get_prototype = function(i) return { object_name = "LuaFluidBoxPrototype", production_type = "input" } end
-  else
-    -- 2.1 raises an error for fluidbox on a machine without one.
-    mt.__index = function(t, k) if k == "fluidbox" or k == "previous_recipe" then error("LuaEntity doesn't contain key " .. k) end end
-  end
+  -- 2.1: no LuaFluidBox; fluid storages by index. Reading fluidbox is an error.
+  e.fluids_count = fluid and 1 or 0
+  e.get_fluid = function(i) return fluid end
+  e.get_fluid_box_prototype = function(i) return { object_name = "LuaFluidBoxPrototype", production_type = "input" } end
+  mt.__index = function(t, k) if k == "fluidbox" or k == "previous_recipe" then error("LuaEntity doesn't contain key " .. k) end end
   return setmetatable(e, mt)
 end
 local list = {
@@ -89,7 +90,7 @@ local list = {
 surface.find_entities_filtered = function() return list end
 
 local players = {}
-local player = { index = 1, valid = true, force = { name = "player" }, opened = nil, opened_gui_type = 0 }
+local player = { index = 1, valid = true, force = { name = "player", recipes = {} }, opened = nil, opened_gui_type = 0 }
 player.print = function(s) print("print: " .. s) end
 local relative = {}
 player.gui = { relative = setmetatable({}, { __index = function(t, k) if k == "add" then return function(spec) local f = { valid = true, destroy = function() relative[spec.name] = nil end } f.add = function() return {} end relative[spec.name] = f return f end end return relative[k] end }) }
@@ -125,7 +126,7 @@ def main():
     print(report)
     print("--- gui file ---")
     print(fake.files["factory-stats-probe-gui.txt"])
-    for must in ("== Census ==", "== Sampling ==", "No sample raised an error", "something_new", "short of iron-plate"):
+    for must in ("== Census ==", "== Sampling ==", "No sample raised an error", "something_new", "short of iron-plate", "petroleum-gas 3/20", "1:input(petroleum-gas 3)"):
         if must not in report:
             sys.exit(f"FAIL: report lacks {must!r}")
     print("OK: the probe ran to its report")
