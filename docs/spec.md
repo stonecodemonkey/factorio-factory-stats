@@ -38,7 +38,7 @@ It answers "how much does my factory make?" and "what is this one machine doing 
 
 ## 4. Opening it
 
-- **A shortcut-bar button** and **a keybinding**, a key still to choose (Ctrl + Shift + F is taken by the game, section 4a), open and close the window from anywhere.
+- **A shortcut-bar button** opens and closes the window from anywhere. **No keybinding** for now (decided Dec 8, 2026): Ctrl + Shift + F is the game's information on the hovered object, and Ctrl + Shift + O is the Train overview. Players can still bind the shortcut's control themselves if the mod adds one later.
 - **From a machine's window:** a small panel anchored to crafting machine windows (`relative_gui_type.assembling_machine_gui`, `furnace_gui`, `rocket_silo_gui`) with a Factory Stats button that opens the window on that machine. To confirm in milestone 0.
 - **No entity.** Nothing to place.
 
@@ -49,7 +49,7 @@ The probe ran read-only in the user's own save on Dec 8, 2026 (Factorio 2.1.25, 
 | Question | Answer |
 | --- | --- |
 | Do anchors attach to machine windows? | Yes. A button anchored to `assembling_machine_gui`, `furnace_gui` and `rocket_silo_gui` appeared and took clicks on a biochamber, an electric furnace, assemblers, a foundry and a rocket silo. `on_gui_opened` reports the machine as `entity` with `gui_type` 1 |
-| Is Ctrl + Shift + F free? | **No.** The game uses it for information on the hovered object. A new key is needed (section 4) |
+| Is Ctrl + Shift + F free? | **No.** The game uses it for information on the hovered object. The mod ships without a keybinding for now (section 4) |
 | Where are a machine's ingredients? | `defines.inventory.crafter_input`, one name for assemblers, furnaces and silos (also `crafter_output`, `crafter_modules`, `crafter_trash`) |
 | How are fluids read? | **2.1 has no `LuaFluidBox`**: reading `entity.fluidbox` is an error on every machine, and the class page is gone. Fluid storages are read by index: `fluids_count`, `get_fluid(i)`, `get_fluid_box_prototype(i).production_type`. To be confirmed by the second probe run |
 | What does `products_finished` count? | **Crafts, including productivity bonus crafts, not items.** Explosives (2 per craft): 13 crafts, +13. Foundry gears at +50%: 379 crafts and 189 bonus, +570. Steel at +0% on the machine: 7 crafts and 7 bonus, +14 (steel productivity research, which the entity's `productivity_bonus` doesn't include) |
@@ -140,11 +140,11 @@ One row per machine on the surface. A factory has thousands, so the tab shows th
 | Recipe | Icon and quality |
 | Now | Its state at the last sample, and for how long (from consecutive samples) |
 | Availability | % |
-| Working / Starved / Blocked | One three-colour bar, with the percentages and the sample count in its tooltip |
+| Working / Starved / Blocked | One three-colour bar, with the percentages and the sample count in its tooltip. Starved is the alarm colour; blocked is a neutral colour, because a full output usually means demand is met |
 | Performance | % |
 | Short of | The ingredient most often missing when it was starved, with its share |
 
-- **Sort** by any column. The default puts the worst first: most time starved or blocked.
+- **Sort** by any column. The default puts the most time starved first. Blocked is not sorted as a loss by default (decided Dec 8, 2026: in a healthy factory most machines are blocked most of the time, section 4a); sorting by the Blocked column is still one click.
 - **Filters:** state now (starved, blocked, down), machine type, and a recipe or ingredient picker ("only machines making green circuits", "only machines that use copper cable").
 - **Totals** above the table, for the machines the filters leave: their average availability, state bar and performance. This is the only place machines are added together, and it follows whatever the player filtered, so a recipe total is just the recipe filter.
 - Clicking a row opens the machine's detail below: each ingredient with its consumption per minute and how often it was the missing one; **Short of** links to the Items tab for that ingredient.
@@ -195,7 +195,7 @@ There are no events for status changes, so the data layer polls. It is built to 
 
 Adapted under the same MIT licence:
 
-- **Railnet Health:** the window, the shortcut and keybinding, refresh-in-place, folding sections, Show buttons and sortable tables (`gui.lua`, `gui_tabs.lua`); the ring of 5-minute buckets (`dashboard/ring.lua`); spreading work over ticks; the test kit (`kit.lua`); `tools/package.py`; the test runner.
+- **Railnet Health:** the window, the shortcut, refresh-in-place, folding sections, Show buttons and sortable tables (`gui.lua`, `gui_tabs.lua`); the ring of 5-minute buckets (`dashboard/ring.lua`); spreading work over ticks; the test kit (`kit.lua`); `tools/package.py`; the test runner.
 - **Ratio Combinator:** production statistics reads (`made`/`used`), and the logistic network reads behind `logistics.contents`.
 
 ## 10. Testing
@@ -212,7 +212,7 @@ Adapted under the same MIT licence:
 | --- | --- | --- |
 | 0 | Probe, read-only in the user's own save: statuses per machine kind; `products_finished` with productivity; a furnace's recipe when idle; input inventories and fluid storages; read costs; the relative GUI anchors; the keybinding | First run Dec 8, 2026: section 4a. Waiting on a second run for fluids and the recipe research bonus, and on a new key |
 | 1 | Data layer and unit tests | Tests pass; the scenes' figures match their known answers |
-| 2 | Window, shortcut, keybinding; the Machines tab with filters and Show | The scenes' starved and blocked machines are found, with what they are short of |
+| 2 | Window and shortcut; the Machines tab with filters and Show | The scenes' starved and blocked machines are found, with what they are short of |
 | 3 | The Items tab: consumers, makers and logistics | Values match the scenes |
 | 4 | Cost measured at 10,000 machines; release 1.0 | Targets in section 7 met; then the user uses it in their own builds before any release |
 
@@ -223,5 +223,5 @@ Adapted under the same MIT licence:
 3. Links from Railnet Health stations or Platform Health deliveries to the machines that consume what they carry.
 4. Whether a "Show on map" overlay (tinting starved machines) is worth it, or whether alt-mode's icons are enough.
 5. Belts are out of scope (decided Dec 8, 2026).
-6. **Blocked is mostly not a problem.** In the user's factory most machines are blocked most of the time, because buffers are full and demand is met (section 4a). The default sort can't be "most time starved or blocked", or every row would be a healthy furnace. Options: sort by starved by default and show blocked as a neutral colour; or split blocked into *output full, demand met* versus *blocked while something downstream is starved*, which needs knowing what consumes the output. To discuss.
-7. The keybinding: Ctrl + Shift + F is taken by the game.
+6. ~~How to show blocked.~~ **Settled, Dec 8, 2026:** sort by starved by default and show blocked in a neutral colour (section 6.1). Telling *demand met* from *blocked while something downstream starves* stays a possible later refinement.
+7. ~~The keybinding.~~ **Settled, Dec 8, 2026:** none for now (section 4).

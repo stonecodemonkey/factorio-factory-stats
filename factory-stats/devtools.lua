@@ -10,5 +10,4 @@ return {
   on_tick = probe.on_tick,
   on_gui_click = probe.on_gui_click,
   on_gui_opened = probe.on_gui_opened,
-  on_toggle = probe.on_toggle,
 }

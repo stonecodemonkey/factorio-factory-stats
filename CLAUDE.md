@@ -34,6 +34,6 @@ Two kinds of test:
 
 | Command | What it does | Output |
 | --- | --- | --- |
-| `/fstats-probe [seconds]` | Read-only. Census of the force's crafting machines on every surface, the cost of each read, then samples every machine round robin (one sample each per 5 s) for the given time (default 120 s): statuses per machine, the missing ingredient on starved samples, idle furnaces' recipes, fluid box layouts, and `products_finished` against crafts seen on up to 40 machines read every tick. Also adds a test button to machine windows | `factory-stats-probe.txt` |
+| `/fstats-probe [seconds]` | Read-only. Census of the force's crafting machines on every surface, the cost of each read, then samples every machine round robin (one sample each per 5 s) for the given time (default 120 s): statuses per machine, the missing ingredient on starved samples, idle furnaces' recipes, fluid box layouts, and `products_finished` against crafts seen on up to 40 machines read every tick. Also adds a test button to machine windows. No keybinding (spec section 4) | `factory-stats-probe.txt` |
 | `/fstats-probe stop` / `clear` | Ends a run early and writes the report / removes the test buttons | — |
-| Opening a machine, its test button, Ctrl + Shift + F | Logged while the test buttons are on | `factory-stats-probe-gui.txt` |
+| Opening a machine, its test button | Logged while the test buttons are on | `factory-stats-probe-gui.txt` |
