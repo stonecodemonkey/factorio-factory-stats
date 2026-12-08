@@ -30,11 +30,12 @@ M.STATE_NAMES = { "working", "starved", "blocked", "down", "other" }
 
 -- Status name (defines.entity_status) to state, spec section 5.2. Anything else is Other.
 M.STATE_OF = {
-  working = 1, normal = 1, low_power = 1, preparing_rocket_for_launch = 1, launching_rocket = 1,
+  working = 1, normal = 1, low_power = 1,
   item_ingredient_shortage = 2, fluid_ingredient_shortage = 2, no_ingredients = 2,
   no_input_fluid = 2, waiting_for_source_items = 2, missing_required_fluid = 2,
   full_output = 3, full_burnt_result_output = 3, waiting_for_space_in_destination = 3,
-  waiting_to_launch_rocket = 3,
+  -- A silo preparing or launching its rocket builds no parts: its output is being taken away.
+  waiting_to_launch_rocket = 3, preparing_rocket_for_launch = 3, launching_rocket = 3,
   no_power = 4, no_fuel = 4, no_recipe = 4, recipe_not_researched = 4,
   disabled_by_control_behavior = 4, disabled_by_script = 4, marked_for_deconstruction = 4, frozen = 4,
   not_plugged_in_electric_network = 4, recharging_after_power_outage = 4, paused = 4, disabled = 4,
@@ -95,25 +96,15 @@ local function random(db, n)
   return db.seed % n
 end
 
-local function gcd(a, b)
-  while b ~= 0 do a, b = b, a % b end
-  return a
-end
-
--- A new round visits every machine once, in an order that changes each round: a random start
--- and a random step coprime with the count. A machine is then sampled at a different point of
--- the 5 seconds each round, so a build that runs on a fixed cycle can't stay in step with its
--- samples (spec section 7, "Sampling and aliasing").
+-- A new round visits every machine once, in list order from a random start. A machine is then
+-- sampled at a different point of the 5 seconds each round, so a build that runs on a fixed
+-- cycle can't stay in step with its samples (spec section 7, "Sampling and aliasing").
+-- List order, not a shuffled one: the list is in scan order, so neighbours in it are
+-- neighbours in the game's memory. In the user's save (7,095 machines, Dec 8, 2026) a random
+-- step cost about 7 µs a machine, against 0.5 µs read in order.
 local function new_round(db)
   local n = #db.list
-  local step = 1
-  if n > 2 then
-    for _ = 1, 8 do
-      local s = 1 + random(db, n - 1)
-      if gcd(s, n) == 1 then step = s break end
-    end
-  end
-  db.round = { n = n, start = n > 0 and random(db, n) or 0, step = step, k = 0 }
+  db.round = { n = n, start = n > 0 and random(db, n) or 0, step = 1, k = 0 }
 end
 
 -- The units to sample this tick. Each machine is sampled once per PERIOD ticks; with more
@@ -228,11 +219,13 @@ function M.figures(m, now, minutes)
   if m.crafts_since then
     f.crafts_per_min = crafts * 3600 / ring.covered(now, minutes, m.crafts_since)
   end
-  local working_ticks = span * counts[M.WORKING] / total
-  if m.speed and m.energy and m.speed > 0 and m.energy > 0 and working_ticks > 0 then
-    local possible = working_ticks * m.speed / (m.energy * 60)
-    f.possible = possible
-    f.performance = crafts / possible
+  -- Performance compares two rates: crafts per minute (counted since the first crafts read)
+  -- against what the working share allows (sampled since the first sample). Comparing totals
+  -- would mix two spans up to a minute apart.
+  if f.crafts_per_min and m.speed and m.energy and m.speed > 0 and m.energy > 0 and counts[M.WORKING] > 0 then
+    local possible_per_min = (counts[M.WORKING] / total) * m.speed * 3600 / (m.energy * 60)
+    f.possible_per_min = possible_per_min
+    f.performance = f.crafts_per_min / possible_per_min
   end
   return f
 end

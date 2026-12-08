@@ -81,9 +81,11 @@ do
   for tick = 1, model.PERIOD do
     for _, u in ipairs(model.due_samples(db, 50)) do second[#second + 1] = u end
   end
-  local same = 0
-  for i = 1, math.min(#first, #second) do if first[i] == second[i] then same = same + 1 end end
-  check("schedule: a new order each round", same < 50, same .. " in the same place")
+  -- List order (memory locality), from a new start each round.
+  check("schedule: each round starts somewhere new", first[1] ~= second[1], tostring(first[1]))
+  local in_order = true
+  for i = 2, #first do in_order = in_order and (first[i] == first[i - 1] % 1000 + 1) end
+  check("schedule: list order within a round", in_order)
 
   local small = machines(7)
   local count = {}
@@ -203,7 +205,7 @@ end
 
 do
   eq("state_of: unknown status is other", model.state_of("something_new"), O)
-  eq("state_of: launching counts as working", model.state_of("launching_rocket"), W)
+  eq("state_of: a launching silo counts as blocked", model.state_of("launching_rocket"), B)
   eq("state_of: unplugged is down", model.state_of("not_plugged_in_electric_network"), D)
 end
 

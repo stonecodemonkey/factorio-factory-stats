@@ -5,6 +5,7 @@
 --
 --   /fstats-scenes          builds the scenes beside the player and starts feeding them
 --   /fstats-scenes report   writes each scene's figures beside its expected values
+--   /fstats-scenes trace    logs every change of the fed machines' status for 20 s
 --   /fstats-scenes clear    removes them
 --
 -- Fed machines get a fixed number of crafts' worth of ingredients every 10 s, and their output
@@ -118,8 +119,42 @@ local function build(player)
   player.print(string.format("Factory Stats scenes: %d machines built. Let them run for 10 minutes, then /fstats-scenes report.", #machines))
 end
 
+-- /fstats-scenes trace: every change of a fed machine's status, contents or crafting over
+-- two feed cycles, to see which status the game reports at each moment.
+local TRACE_FILE = "factory-stats-trace.txt"
+local trace = nil
+local status_name = nil
+
+local function snapshot(e)
+  local inp = inventory(e, "crafter_input")
+  local out = inventory(e, "crafter_output")
+  return string.format("%s | in %d | out %d | crafting %s | progress %.2f",
+    status_name[e.status] or tostring(e.status), inp and inp.get_item_count() or -1, out and out.get_item_count() or -1,
+    tostring(e.is_crafting()), e.crafting_progress)
+end
+
+local function trace_tick(tick)
+  local st = storage.fs_scenes
+  for _, m in ipairs(st.machines) do
+    if m.scene.feed and m.e.valid then
+      local snap = snapshot(m.e)
+      if trace.last[m.unit] ~= snap then
+        trace.last[m.unit] = snap
+        trace.lines[#trace.lines + 1] = string.format("%6d (cycle +%3d)  %-22s %s", tick, (tick - st.next + CYCLE) % CYCLE, m.scene.label, snap)
+      end
+    end
+  end
+  if tick >= trace.stop then
+    helpers.write_file(TRACE_FILE, table.concat(trace.lines, "\n") .. "\n")
+    local player = game.get_player(trace.player)
+    if player then player.print("Factory Stats scenes: trace written to script-output/" .. TRACE_FILE .. ".") end
+    trace = nil
+  end
+end
+
 function M.on_tick(ev)
   local st = storage.fs_scenes
+  if trace and st then trace_tick(ev.tick) end
   if not (st and ev.tick >= st.next) then return end
   st.next = st.next + CYCLE
   for _, m in ipairs(st.machines) do
@@ -161,11 +196,19 @@ local function write_report(player)
 end
 
 function M.register(kit)
-  commands.add_command("fstats-scenes", "Development, TEST SAVES ONLY (builds and changes the force): machines with known answers. /fstats-scenes [report | clear]", function(cmd)
+  commands.add_command("fstats-scenes", "Development, TEST SAVES ONLY (builds and changes the force): machines with known answers. /fstats-scenes [report | trace | clear]", function(cmd)
     local player = cmd.player_index and game.get_player(cmd.player_index)
     if not player then return end
     local arg = cmd.parameter and cmd.parameter:match("^%s*(.-)%s*$") or ""
     if arg == "report" then return write_report(player) end
+    if arg == "trace" then
+      if not storage.fs_scenes then return player.print("Factory Stats scenes: none built.") end
+      status_name = {}
+      for k, v in pairs(defines.entity_status) do status_name[v] = k end
+      trace = { stop = game.tick + 2 * CYCLE, lines = { "tick (ticks since the last feed)  scene  status | input items | output items | is_crafting | crafting_progress" }, last = {}, player = player.index }
+      player.print("Factory Stats scenes: tracing the fed machines for 20 s.")
+      return
+    end
     if arg == "clear" then
       clear(player)
       player.print("Factory Stats scenes: removed.")

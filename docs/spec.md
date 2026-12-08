@@ -97,9 +97,9 @@ Each sample reads the machine's `status` and sorts it into one of four states. T
 
 | State | Statuses | Meaning |
 | --- | --- | --- |
-| **Working** | `working`, `normal`, `low_power`, `preparing_rocket_for_launch`, `launching_rocket` | Crafting. Low power slows a machine without stopping it, so it shows up in performance (5.3), not here |
+| **Working** | `working`, `normal`, `low_power` | Crafting. Low power slows a machine without stopping it, so it shows up in performance (5.3), not here |
 | **Starved** | `item_ingredient_shortage`, `fluid_ingredient_shortage`, `no_ingredients`, `no_input_fluid`, `waiting_for_source_items`, `missing_required_fluid` | Waiting for input |
-| **Blocked** | `full_output`, `full_burnt_result_output`, `waiting_for_space_in_destination`, `waiting_to_launch_rocket` | Waiting for its output to be taken away |
+| **Blocked** | `full_output`, `full_burnt_result_output`, `waiting_for_space_in_destination`, `waiting_to_launch_rocket`, `preparing_rocket_for_launch`, `launching_rocket` (a silo building no parts while its rocket goes) | Waiting for its output to be taken away |
 | **Down** | `no_power`, `no_fuel`, `no_recipe`, `recipe_not_researched`, `disabled_by_control_behavior`, `disabled_by_script`, `marked_for_deconstruction`, `frozen`, `not_plugged_in_electric_network`, `recharging_after_power_outage`, `paused`, `disabled` | Not a supply chain problem |
 
 A furnace with nothing in its input reports a starved status, as does an assembler, so an idle furnace line counts as starved. That is intended: a furnace with no ore is starved.

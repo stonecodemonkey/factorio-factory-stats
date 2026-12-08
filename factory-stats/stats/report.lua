@@ -19,9 +19,13 @@ M.line = line
 local function add(total, f)
   total.n = total.n + 1
   for s = 1, 5 do total.counts[s] = total.counts[s] + f.counts[s] end
-  total.crafts = total.crafts + (f.crafts or 0)
-  total.possible = total.possible + (f.possible or 0)
   total.per_min = total.per_min + (f.crafts_per_min or 0)
+  if f.possible_per_min then
+    -- Performance of a group: its crafts per minute against what its working time allows,
+    -- over the machines where both are known.
+    total.crafts = total.crafts + f.crafts_per_min
+    total.possible = total.possible + f.possible_per_min
+  end
 end
 
 local function shares(total)
