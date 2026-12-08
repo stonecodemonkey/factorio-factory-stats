@@ -105,6 +105,12 @@ end
 local function new_round(db)
   local n = #db.list
   db.round = { n = n, start = n > 0 and random(db, n) or 0, step = 1, k = 0 }
+  -- Shift the round by a random part of one sample's spacing, so that with few machines the
+  -- samples don't fall on the same few points of every cycle (found with the scenes, Dec 8, 2026).
+  -- The previous round's shift is given back, so the average stays one sample per PERIOD.
+  local jitter = random(db, M.PERIOD)
+  db.credit = db.credit + (db.jitter or 0) - jitter
+  db.jitter = jitter
 end
 
 -- The units to sample this tick. Each machine is sampled once per PERIOD ticks; with more
@@ -115,7 +121,7 @@ function M.due_samples(db, cap)
   if n == 0 then return out end
   -- Whole-number credit, in machines x ticks: exact, so no sample is lost to rounding.
   db.credit = db.credit + math.min(n, cap * M.PERIOD)
-  local take = math.floor(db.credit / M.PERIOD)
+  local take = db.credit > 0 and math.floor(db.credit / M.PERIOD) or 0   -- credit is negative after a round's shift
   db.credit = db.credit - take * M.PERIOD
   for _ = 1, take do
     local r = db.round
@@ -163,11 +169,12 @@ local function restart(m, tick)
 end
 
 -- One sample: the machine's state (1 to 5) and its recipe key ("name@quality", or false).
-function M.sample(db, unit, tick, state, recipe)
+-- One sample: the machine's state (1 to 5). Only the status is read per sample; the recipe
+-- comes with the crafts read (measured in the user's save, Dec 8, 2026: reading the recipe
+-- every sample made a sample cost several microseconds).
+function M.sample(db, unit, tick, state)
   local m = db.machines[unit]
   if not m then return end
-  if m.recipe ~= nil and m.recipe ~= recipe then restart(m, tick) end
-  m.recipe = recipe
   local span = m.last and math.min(tick - m.last, ring.BUCKET) or M.PERIOD
   m.h = m.h or ring.new()
   ring.add_sample(m.h, tick, state, span)
@@ -178,11 +185,16 @@ function M.sample(db, unit, tick, state, recipe)
   end
 end
 
--- One crafts read: products_finished, and what's needed to judge it.
--- prod is the total productivity (0.5 for +50%), energy the recipe's time in seconds.
-function M.crafts(db, unit, tick, pf, speed, prod, energy)
+-- One crafts read, once a minute: the recipe key ("name@quality", or false for none),
+-- products_finished, and what's needed to judge it. prod is the total productivity (0.5 for
+-- +50%), energy the recipe's time in seconds. A changed recipe starts the figures afresh, so
+-- a change is noticed up to a minute late.
+function M.crafts(db, unit, tick, recipe, pf, speed, prod, energy)
   local m = db.machines[unit]
   if not m then return end
+  if m.recipe ~= nil and m.recipe ~= recipe then restart(m, tick) end
+  m.recipe = recipe
+  if not recipe then return end
   if m.pf and pf >= m.pf then
     m.h = m.h or ring.new()
     ring.add_crafts(m.h, tick, pf - m.pf)

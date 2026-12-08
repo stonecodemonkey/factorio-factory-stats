@@ -64,13 +64,13 @@ end
 
 do
   local db = machines(1000)
-  local seen, ok = {}, true
-  for tick = 1, model.PERIOD do
+  local seen = {}
+  for tick = 1, 30 * model.PERIOD do
     for _, u in ipairs(model.due_samples(db, 50)) do seen[u] = (seen[u] or 0) + 1 end
   end
-  local once = 0
-  for u = 1, 1000 do if seen[u] == 1 then once = once + 1 end end
-  eq("schedule: 1,000 machines each sampled once in 300 ticks", once, 1000)
+  local ok = 0
+  for u = 1, 1000 do if seen[u] and seen[u] >= 29 and seen[u] <= 31 then ok = ok + 1 end end
+  eq("schedule: 1,000 machines each sampled 30 times (+/-1) in 30 rounds", ok, 1000)
 
   -- The order changes from round to round.
   local first = {}
@@ -81,20 +81,32 @@ do
   for tick = 1, model.PERIOD do
     for _, u in ipairs(model.due_samples(db, 50)) do second[#second + 1] = u end
   end
-  -- List order (memory locality), from a new start each round.
-  check("schedule: each round starts somewhere new", first[1] ~= second[1], tostring(first[1]))
-  local in_order = true
-  for i = 2, #first do in_order = in_order and (first[i] == first[i - 1] % 1000 + 1) end
-  check("schedule: list order within a round", in_order)
+  -- List order (memory locality), from a new start each round: the order breaks only where a
+  -- round starts.
+  local all = {}
+  for _, u in ipairs(first) do all[#all + 1] = u end
+  for _, u in ipairs(second) do all[#all + 1] = u end
+  local breaks = 0
+  for i = 2, #all do if all[i] ~= all[i - 1] % 1000 + 1 then breaks = breaks + 1 end end
+  check("schedule: list order, broken only at round starts", breaks <= 3, breaks)
 
   local small = machines(7)
   local count = {}
-  for tick = 1, 3 * model.PERIOD do
-    for _, u in ipairs(model.due_samples(small, 50)) do count[u] = (count[u] or 0) + 1 end
+  local times = {}
+  for tick = 1, 100 * model.PERIOD do
+    for _, u in ipairs(model.due_samples(small, 50)) do
+      count[u] = (count[u] or 0) + 1
+      if u == 1 then times[#times + 1] = tick % 600 end
+    end
   end
-  local all3 = true
-  for u = 1, 7 do all3 = all3 and count[u] == 3 end
-  check("schedule: 7 machines, each once per round", all3)
+  local all = true
+  for u = 1, 7 do all = all and count[u] >= 99 and count[u] <= 101 end
+  check("schedule: 7 machines, each once per 300 ticks on average", all)
+  -- The jitter spreads one machine's samples over a 600-tick cycle, not onto a few points.
+  local distinct = {}
+  local n = 0
+  for _, t in ipairs(times) do if not distinct[t] then distinct[t] = true n = n + 1 end end
+  check("schedule: samples land on many points of a cycle", n > 40, n)
 
   local big = machines(30000)
   eq("schedule: the cap binds at 30,000 machines", #model.due_samples(big, 50), 50)
@@ -130,8 +142,8 @@ end
 -- products_finished read every 3600.
 local function drive(db, unit, t0, t1, state_at, pf_at, speed, prod, energy, recipe)
   for t = t0, t1 do
-    if (t - t0) % model.PERIOD == 0 then model.sample(db, unit, t, state_at(t), recipe or "iron-gear-wheel@normal") end
-    if (t - t0) % model.CRAFTS_PERIOD == 0 then model.crafts(db, unit, t, pf_at(t), speed, prod, energy) end
+    if (t - t0) % model.PERIOD == 0 then model.sample(db, unit, t, state_at(t)) end
+    if (t - t0) % model.CRAFTS_PERIOD == 0 then model.crafts(db, unit, t, recipe or "iron-gear-wheel@normal", pf_at(t), speed, prod, energy) end
   end
 end
 
@@ -155,9 +167,9 @@ do
   for t = 0, 20 * 3600 do
     if t % 300 == 0 then
       local phase = (t * 7) % 600   -- a sample lands at a different point of the cycle each time
-      model.sample(db2, 1, t, phase < 288 and W or S, "g@normal")
+      model.sample(db2, 1, t, phase < 288 and W or S)
     end
-    if t % 3600 == 0 then model.crafts(db2, 1, t, math.floor(t / 600) * 12, 1.25, 0, 0.5) end
+    if t % 3600 == 0 then model.crafts(db2, 1, t, "g@normal", math.floor(t / 600) * 12, 1.25, 0, 0.5) end
   end
   local f2 = model.figures(db2.machines[1], 20 * 3600, 60)
   near("figures: spread samples find 48% working", f2.working, 0.48, 0.03)
@@ -190,16 +202,18 @@ do
   -- A recipe change starts the figures afresh.
   local db = machines(1)
   local m = db.machines[1]
-  for t = 0, 3600, 300 do model.sample(db, 1, t, W, "a@normal") end
-  model.crafts(db, 1, 0, 10, 1, 0, 1)
-  model.sample(db, 1, 3900, S, "b@normal")
+  model.crafts(db, 1, 0, "a@normal", 10, 1, 0, 1)
+  for t = 0, 3600, 300 do model.sample(db, 1, t, W) end
+  model.crafts(db, 1, 3700, "b@normal", 50, 1, 0, 1)
+  eq("recipe change: crafts baseline is the new count", m.pf, 50)
+  eq("recipe change: figures start at the change", m.first, 3700)
+  eq("recipe change: no samples left", model.figures(m, 3700, 60).samples, 0)
+  model.sample(db, 1, 3900, S)
   local f = model.figures(m, 3900, 60)
-  eq("recipe change: one sample left", f.samples, 1)
+  eq("recipe change: one sample since", f.samples, 1)
   eq("recipe change: starved", f.starved, 1)
-  eq("recipe change: crafts baseline dropped", m.pf, nil)
-  eq("recipe change: figures start at the change", m.first, 3900)
-  model.sample(db, 1, 4200, S, false)
-  eq("recipe gone: afresh again", model.figures(m, 4200, 60).samples, 1)
+  model.crafts(db, 1, 4000, false)
+  eq("recipe gone: afresh again", model.figures(m, 4000, 60).samples, 0)
   eq("state since: set at the change of state", m.since, 3900)
 end
 
@@ -214,7 +228,7 @@ do
   local db = machines(3)
   drive(db, 1, 0, 3600 * 5, function() return S end, function() return 0 end, 1, 0, 1)
   drive(db, 2, 0, 3600 * 5, function(t) return (t % 600 == 0) and S or W end, function() return 0 end, 1, 0, 1)
-  model.sample(db, 3, 0, S, "x@normal")
+  model.sample(db, 3, 0, S)
   local text = report.text(db, 3600 * 5, 60, function() return "here" end, {})
   check("report: by kind", text:find("assembling%-machine%-3") ~= nil)
   local first = text:find("Most starved machines %(2 starved some of the time, with enough samples%)")

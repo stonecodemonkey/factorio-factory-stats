@@ -28,6 +28,10 @@ end
 script.on_event(defines.events.on_entity_cloned, collect.on_built, collect.BUILD_FILTER)
 script.on_event(defines.events.on_object_destroyed, collect.on_destroyed)
 script.on_event(defines.events.on_runtime_mod_setting_changed, collect.on_setting_changed)
+-- Research changes recipe productivity bonuses: drop the cached ones.
+for _, name in ipairs({ "on_research_finished", "on_research_reversed", "on_technology_effects_reset", "on_force_reset" }) do
+  script.on_event(defines.events[name], collect.forget_research)
+end
 
 local dev_tick = hook("on_tick")
 script.on_event(defines.events.on_tick, function(e)

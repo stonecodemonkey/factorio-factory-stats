@@ -73,7 +73,7 @@ The probe ran read-only in the user's own save twice on Dec 8, 2026 (Factorio 2.
 | Biochamber | 30% | 28% | 17% | 24% |
 | Rocket silo | 98% (waiting to launch) | 2% | — | — |
 
-Most machines in a well-built factory are blocked most of the time, because their output is buffered and the demand is met. That is not a loss, and the window must not present it as one (section 12, question 6). Recyclers on scrap are starved by design.
+**An assembler idle with anything in its output reports `full_output`**, even far from a full stack (a trace of the scenes, Dec 8, 2026: 12 gears, input empty); a furnace in the same position reports `no_ingredients`. In a factory an output inserter empties a machine at once, so items left in an output mean nothing is taking them, and blocked is honest there. Most machines in a well-built factory are blocked most of the time, because their output is buffered and the demand is met. That is not a loss, and the window must not present it as one (section 12, question 6). Recyclers on scrap are starved by design.
 
 ## 5. The machines
 
@@ -165,7 +165,7 @@ There are no events for status changes, so the data layer polls. It is built to 
 | --- | --- | --- |
 | **The machine list** | Built at install or configuration change, one surface per tick (a single scan of 7,095 machines on 36 surfaces took 198 ms); then kept by build, remove, clone and surface events | Never scanned again |
 | **Status samples** | Every tick, a few machines | Round robin over the list. The number per tick is the machine count ÷ the sampling period (default 5 s, 300 ticks), capped by a map setting (default 50 a tick, to be set from the milestone 0 cost). Above the cap, each machine is sampled less often, and the window says so |
-| **Recipe** | With each status sample | `get_recipe()`, or a furnace's `previous_recipe` when idle; a change of recipe starts the machine's figures afresh |
+| **Recipe** | With the crafts read, once a minute | `get_recipe()`, or a furnace's `previous_recipe` when idle; a change of recipe starts the machine's figures afresh, so it is noticed up to a minute late. Reading it with every sample made a sample cost several microseconds (measured Dec 8, 2026) |
 | **Missing ingredient** | Never polled: read once when the player clicks Info | Section 5.4 |
 | **Crafts finished** | Once a minute per machine, spread over the ticks | `products_finished` and the current crafting speed; the difference since the last read is the crafts. A change of recipe discards that difference |
 | **Logistics** | Only while the Items tab is open, every 5 s | Read for one item |

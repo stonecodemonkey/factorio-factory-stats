@@ -9,7 +9,7 @@
 --   /fstats-scenes clear    removes them
 --
 -- Fed machines get a fixed number of crafts' worth of ingredients every 10 s, and their output
--- is emptied then, so their working share and crafts per minute are known in advance.
+-- is emptied every tick, so their working share and crafts per minute are known in advance.
 local collect = require("stats/collect")
 local model = require("stats/model")
 local report = require("stats/report")
@@ -154,8 +154,17 @@ end
 
 function M.on_tick(ev)
   local st = storage.fs_scenes
-  if trace and st then trace_tick(ev.tick) end
-  if not (st and ev.tick >= st.next) then return end
+  if not st then return end
+  -- Fed machines' output is taken away at once, as an output inserter would: an assembler
+  -- idle with items in its output reports full_output (the trace, Dec 8, 2026).
+  for _, m in ipairs(st.machines) do
+    if m.scene.feed and m.e.valid then
+      local out = inventory(m.e, "crafter_output")
+      if not out.is_empty() then out.clear() end
+    end
+  end
+  if trace then trace_tick(ev.tick) end
+  if ev.tick < st.next then return end
   st.next = st.next + CYCLE
   for _, m in ipairs(st.machines) do
     local e, sc = m.e, m.scene
