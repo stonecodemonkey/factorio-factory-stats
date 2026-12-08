@@ -13,7 +13,7 @@ MOD = ROOT / "factory-stats"
 
 FAKE = r"""
 local files = {}
-local cmd_fn
+local cmds = {}
 local tick = 0
 storage = {}
 local function profiler()
@@ -40,10 +40,12 @@ defines = {
   inventory = { furnace_source = 2, assembling_machine_input = 2, rocket_silo_input = 2, furnace_result = 3, assembling_machine_output = 3 },
   relative_gui_type = { assembling_machine_gui = 1, furnace_gui = 2, rocket_silo_gui = 3 },
   relative_gui_position = { right = 1 },
+  target_type = { entity = 1 },
 }
 prototypes = { recipe = {} }
-script = { active_mods = { base = "2.1.25" } }
-commands = { add_command = function(name, help, fn) cmd_fn = fn end }
+script = { active_mods = { base = "2.1.25" }, register_on_object_destroyed = function() return 1 end }
+settings = { global = {} }
+commands = { add_command = function(name, help, fn) cmds[name] = fn end }
 
 local function recipe(name, ings, energy)
   local r = { name = name, ingredients = ings, energy = energy, products = { { amount = 1 } } }
@@ -54,7 +56,7 @@ local gear = recipe("iron-gear-wheel", { { type = "item", name = "iron-plate", a
 local plastic = recipe("plastic-bar", { { type = "item", name = "coal", amount = 1 }, { type = "fluid", name = "petroleum-gas", amount = 20 } }, 1)
 local smelt = recipe("iron-plate", { { type = "item", name = "iron-ore", amount = 1 } }, 3.2)
 
-local surface = { name = "nauvis" }
+local surface = { name = "nauvis", index = 1 }
 local function inventory(contents)
   return {
     get_item_count = function(item) local n = type(item) == "table" and item.name or item return contents[n] or 0 end,
@@ -68,7 +70,7 @@ local function machine(name, kind, status, r, contents, fluid, prod)
     unit_number = next_unit,
     valid = true, name = name, type = kind, status = status, surface = surface, position = { x = 1.5, y = 2.5 },
     products_finished = 10, crafting_speed = 1.25, crafting_progress = 0.5, bonus_progress = 0, productivity_bonus = prod or 0,
-    object_name = "LuaEntity",
+    object_name = "LuaEntity", force = { index = 1, recipes = {} },
   }
   e.get_recipe = function() return r, r and "normal" or nil end
   e.get_inventory = function() return inventory(contents or {}) end
@@ -77,7 +79,10 @@ local function machine(name, kind, status, r, contents, fluid, prod)
   e.fluids_count = fluid and 1 or 0
   e.get_fluid = function(i) return fluid end
   e.get_fluid_box_prototype = function(i) return { object_name = "LuaFluidBoxPrototype", production_type = "input" } end
-  mt.__index = function(t, k) if k == "fluidbox" or k == "previous_recipe" then error("LuaEntity doesn't contain key " .. k) end end
+  -- previous_recipe exists on furnaces only (it is nil when the furnace never had one).
+  mt.__index = function(t, k)
+    if k == "fluidbox" or (k == "previous_recipe" and kind ~= "furnace") then error("LuaEntity doesn't contain key " .. k) end
+  end
   return setmetatable(e, mt)
 end
 local list = {
@@ -95,14 +100,27 @@ player.print = function(s) print("print: " .. s) end
 local relative = {}
 player.gui = { relative = setmetatable({}, { __index = function(t, k) if k == "add" then return function(spec) local f = { valid = true, destroy = function() relative[spec.name] = nil end } f.add = function() return {} end relative[spec.name] = f return f end end return relative[k] end }) }
 game = {
-  surfaces = { nauvis = surface },
+  surfaces = setmetatable({ nauvis = surface }, { __index = function(t, k) if k == 1 then return surface end end }),
   get_player = function() return player end,
   print = print,
 }
 setmetatable(game, { __index = function(t, k) if k == "tick" then return tick end error("LuaGameScript doesn't contain key " .. k) end })
 
 return {
-  run = function(arg) cmd_fn({ player_index = 1, parameter = arg }) end,
+  run_collect = function(ticks)
+    local collect = require("stats/collect")
+    local report = require("stats/report")
+    collect.db()
+    collect.scan_all()
+    for _ = 1, ticks do
+      tick = tick + 1
+      for _, m in ipairs(list) do m.products_finished = m.products_finished + (m.status == 1 and 1 or 0) end
+      collect.on_tick({ tick = tick })
+    end
+    local text = report.text(storage.stats, tick, 60, function() return "here" end, {})
+    return text
+  end,
+  run = function(arg) cmds["fstats-probe"]({ player_index = 1, parameter = arg }) end,
   advance = function(dev, n)
     for _ = 1, n do
       tick = tick + 1
@@ -130,6 +148,12 @@ def main():
         if must not in report:
             sys.exit(f"FAIL: report lacks {must!r}")
     print("OK: the probe ran to its report")
+    text = fake.run_collect(20 * 3600)
+    print(text)
+    for must in ("Machines: 5", "assembling-machine-3", "Most starved machines"):
+        if must not in text:
+            sys.exit(f"FAIL: data layer report lacks {must!r}")
+    print("OK: the probe ran to its report, and the data layer ran for 20 minutes")
 
 
 if __name__ == "__main__":

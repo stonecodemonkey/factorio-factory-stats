@@ -40,6 +40,7 @@ local STATE_OF = {
   no_power = "down", no_fuel = "down", no_recipe = "down", recipe_not_researched = "down",
   disabled_by_control_behavior = "down", disabled_by_script = "down",
   marked_for_deconstruction = "down", frozen = "down",
+  not_plugged_in_electric_network = "down", recharging_after_power_outage = "down", paused = "down", disabled = "down",
 }
 
 local function status_names()

@@ -1,0 +1,245 @@
+-- Tests for the data layer (stats/ring.lua, model.lua, report.lua). Run by run_tests.py.
+local ring = require("stats/ring")
+local model = require("stats/model")
+local report = require("stats/report")
+
+local passed, failed = 0, 0
+local function check(name, cond, detail)
+  if cond then passed = passed + 1
+  else
+    failed = failed + 1
+    print("FAIL  " .. name .. (detail ~= nil and (": " .. tostring(detail)) or ""))
+  end
+end
+local function eq(name, got, want) check(name, got == want, "got " .. tostring(got) .. ", want " .. tostring(want)) end
+local function near(name, got, want, tol)
+  check(name, got and math.abs(got - want) <= (tol or 1e-6), "got " .. tostring(got) .. ", want " .. tostring(want))
+end
+
+local W, S, B, D, O = model.WORKING, model.STARVED, model.BLOCKED, model.DOWN, model.OTHER
+
+---------------------------------------------------------------------------
+-- ring
+---------------------------------------------------------------------------
+do
+  local h = ring.new()
+  eq("ring: 48 numbers", #h, 48)
+  for _ = 1, 60 do ring.add_sample(h, 100, W, 300) end
+  for _ = 1, 3 do ring.add_sample(h, 100, O, 300) end
+  local c, span = ring.window(h, 100, 5)
+  eq("ring: 60 working", c[W], 60)
+  eq("ring: 3 other", c[O], 3)
+  eq("ring: span", span, 63 * 300)
+  for _ = 1, 100 do ring.add_sample(h, 100, W, 300) end
+  c = ring.window(h, 100, 5)
+  eq("ring: a state stops at 127, others unchanged", c[W] .. "/" .. c[O], "127/3")
+  ring.add_crafts(h, 100, 7)
+  local _, _, crafts = ring.window(h, 100, 5)
+  eq("ring: crafts", crafts, 7)
+
+  -- Buckets: the window holds the current one and enough before it.
+  eq("ring: 5 minutes covers 2 buckets", ring.buckets(5), 2)
+  eq("ring: 60 minutes covers all 12", ring.buckets(60), 12)
+  local g = ring.new()
+  for t = 0, 3 * 3600 * 60, 300 do ring.add_sample(g, t, S, 300) end   -- 3 hours
+  local now = 3 * 3600 * 60
+  c = ring.window(g, now, 60)
+  local want = 0
+  for t = 0, now, 300 do
+    if math.floor(t / ring.BUCKET) > math.floor(now / ring.BUCKET) - 12 then want = want + 1 end
+  end
+  eq("ring: an hour-old bucket is reused, never counted", c[S], want)
+  c = ring.window(g, now + 2 * 3600 * 60, 60)
+  eq("ring: nothing after two quiet hours", c[S], 0)
+end
+
+---------------------------------------------------------------------------
+-- The list and scheduling
+---------------------------------------------------------------------------
+local function machines(n)
+  local db = model.new(0)
+  for u = 1, n do model.add(db, { unit = u, name = "assembling-machine-3" }, 0) end
+  return db
+end
+
+do
+  local db = machines(1000)
+  local seen, ok = {}, true
+  for tick = 1, model.PERIOD do
+    for _, u in ipairs(model.due_samples(db, 50)) do seen[u] = (seen[u] or 0) + 1 end
+  end
+  local once = 0
+  for u = 1, 1000 do if seen[u] == 1 then once = once + 1 end end
+  eq("schedule: 1,000 machines each sampled once in 300 ticks", once, 1000)
+
+  -- The order changes from round to round.
+  local first = {}
+  for tick = 1, model.PERIOD do
+    for _, u in ipairs(model.due_samples(db, 50)) do first[#first + 1] = u end
+  end
+  local second = {}
+  for tick = 1, model.PERIOD do
+    for _, u in ipairs(model.due_samples(db, 50)) do second[#second + 1] = u end
+  end
+  local same = 0
+  for i = 1, math.min(#first, #second) do if first[i] == second[i] then same = same + 1 end end
+  check("schedule: a new order each round", same < 50, same .. " in the same place")
+
+  local small = machines(7)
+  local count = {}
+  for tick = 1, 3 * model.PERIOD do
+    for _, u in ipairs(model.due_samples(small, 50)) do count[u] = (count[u] or 0) + 1 end
+  end
+  local all3 = true
+  for u = 1, 7 do all3 = all3 and count[u] == 3 end
+  check("schedule: 7 machines, each once per round", all3)
+
+  local big = machines(30000)
+  eq("schedule: the cap binds at 30,000 machines", #model.due_samples(big, 50), 50)
+
+  -- Removing machines mid-round leaves no gaps and no repeats of the removed.
+  local r = machines(100)
+  model.due_samples(r, 50)
+  for u = 1, 100, 3 do model.remove(r, u) end
+  local bad = false
+  for tick = 1, model.PERIOD do
+    for _, u in ipairs(model.due_samples(r, 50)) do if not r.machines[u] then bad = true end end
+  end
+  check("schedule: removed machines aren't sampled", not bad)
+  local okpos = true
+  for i, u in ipairs(r.list) do okpos = okpos and r.pos[u] == i end
+  check("list: positions right after removals", okpos and #r.list == 66, #r.list)
+  eq("list: adding twice is refused", model.add(r, { unit = 2 }, 0), false)
+
+  local c = machines(600)
+  local reads = {}
+  for tick = 1, model.CRAFTS_PERIOD do
+    for _, u in ipairs(model.due_crafts(c)) do reads[u] = (reads[u] or 0) + 1 end
+  end
+  local each = true
+  for u = 1, 600 do each = each and reads[u] == 1 end
+  check("crafts: each machine read once a minute", each)
+end
+
+---------------------------------------------------------------------------
+-- Observations and figures
+---------------------------------------------------------------------------
+-- Drives one machine: a state per sample (a function of the tick) every 300 ticks, and a
+-- products_finished read every 3600.
+local function drive(db, unit, t0, t1, state_at, pf_at, speed, prod, energy, recipe)
+  for t = t0, t1 do
+    if (t - t0) % model.PERIOD == 0 then model.sample(db, unit, t, state_at(t), recipe or "iron-gear-wheel@normal") end
+    if (t - t0) % model.CRAFTS_PERIOD == 0 then model.crafts(db, unit, t, pf_at(t), speed, prod, energy) end
+  end
+end
+
+do
+  -- A gear assembler at speed 1.25 working 48% of the time: 12 crafts per 600 ticks.
+  local db = machines(1)
+  local m = db.machines[1]
+  local function state(t) return (t % 600) < 288 and W or S end
+  local function pf(t) return math.floor(t / 600) * 12 end
+  drive(db, 1, 0, 20 * 3600, state, pf, 1.25, 0, 0.5)
+  local f = model.figures(m, 20 * 3600, 5)
+  -- Samples every 300 ticks land on 0 and 300 of the 600-tick cycle only: aliasing gives 50%.
+  near("figures: aligned samples alias to 50%", f.working, 0.5, 0.02)
+  local f60 = model.figures(m, 20 * 3600, 60)
+  eq("figures: availability 100%", f60.availability, 1)
+  near("figures: 72 crafts a minute", f60.crafts_per_min, 72, 0.5)
+  check("figures: enough samples over 20 minutes", f60.enough, f60.samples)
+
+  -- Samples spread evenly over the cycle give the true share.
+  local db2 = machines(1)
+  for t = 0, 20 * 3600 do
+    if t % 300 == 0 then
+      local phase = (t * 7) % 600   -- a sample lands at a different point of the cycle each time
+      model.sample(db2, 1, t, phase < 288 and W or S, "g@normal")
+    end
+    if t % 3600 == 0 then model.crafts(db2, 1, t, math.floor(t / 600) * 12, 1.25, 0, 0.5) end
+  end
+  local f2 = model.figures(db2.machines[1], 20 * 3600, 60)
+  near("figures: spread samples find 48% working", f2.working, 0.48, 0.03)
+  near("figures: performance 100% at 48% working", f2.performance, 1, 0.07)
+end
+
+do
+  -- Productivity: products_finished counts bonus crafts; normal crafts are pf / (1 + prod).
+  local db = machines(1)
+  local function pf(t) return math.floor(t / 600) * 6 * 1.4 end
+  drive(db, 1, 0, 20 * 3600, function() return W end, pf, 0.5, 0.4, 0.5)
+  local f = model.figures(db.machines[1], 20 * 3600, 60)
+  near("productivity: 36 normal crafts a minute from 50.4 counted", f.crafts_per_min, 36, 0.5)
+  local use = model.consumption(f, { { type = "item", name = "iron-plate", amount = 2 } })
+  near("consumption: 72 iron plates a minute", use["iron-plate"], 72, 1)
+end
+
+do
+  -- Down counts against availability only; the other shares are of the time not down.
+  local db = machines(1)
+  local n = 0
+  drive(db, 1, 0, 3600 * 10, function() n = n + 1; return (n % 4 == 0) and D or B end, function() return 0 end, 1, 0, 1)
+  local f = model.figures(db.machines[1], 3600 * 10, 60)
+  near("down: availability 75%", f.availability, 0.75, 0.02)
+  eq("down: blocked is all the time up", f.blocked, 1)
+  eq("down: no crafts, performance 0 not nil while working 0", f.performance, nil)
+end
+
+do
+  -- A recipe change starts the figures afresh.
+  local db = machines(1)
+  local m = db.machines[1]
+  for t = 0, 3600, 300 do model.sample(db, 1, t, W, "a@normal") end
+  model.crafts(db, 1, 0, 10, 1, 0, 1)
+  model.sample(db, 1, 3900, S, "b@normal")
+  local f = model.figures(m, 3900, 60)
+  eq("recipe change: one sample left", f.samples, 1)
+  eq("recipe change: starved", f.starved, 1)
+  eq("recipe change: crafts baseline dropped", m.pf, nil)
+  eq("recipe change: figures start at the change", m.first, 3900)
+  model.sample(db, 1, 4200, S, false)
+  eq("recipe gone: afresh again", model.figures(m, 4200, 60).samples, 1)
+  eq("state since: set at the change of state", m.since, 3900)
+end
+
+do
+  eq("state_of: unknown status is other", model.state_of("something_new"), O)
+  eq("state_of: launching counts as working", model.state_of("launching_rocket"), W)
+  eq("state_of: unplugged is down", model.state_of("not_plugged_in_electric_network"), D)
+end
+
+do
+  -- The report runs, sorts the most starved first and keeps few-sample machines out of it.
+  local db = machines(3)
+  drive(db, 1, 0, 3600 * 5, function() return S end, function() return 0 end, 1, 0, 1)
+  drive(db, 2, 0, 3600 * 5, function(t) return (t % 600 == 0) and S or W end, function() return 0 end, 1, 0, 1)
+  model.sample(db, 3, 0, S, "x@normal")
+  local text = report.text(db, 3600 * 5, 60, function() return "here" end, {})
+  check("report: by kind", text:find("assembling%-machine%-3") ~= nil)
+  local first = text:find("Most starved machines %(2 starved some of the time, with enough samples%)")
+  check("report: two machines with enough samples", first ~= nil, text)
+end
+
+---------------------------------------------------------------------------
+-- Memory: 10,000 machines with a full hour
+---------------------------------------------------------------------------
+do
+  local db = machines(10000)
+  for u = 1, 10000 do
+    local m = db.machines[u]
+    m.e = {}
+    m.h = ring.new()
+    m.recipe, m.state, m.since, m.last, m.pf, m.speed, m.prod, m.energy, m.crafts_since = "r@normal", 1, 0, 0, 0, 1, 0, 1, 0
+  end
+  -- Lua 5.2 on 64-bit: an array slot 16 bytes, a hash slot 40, a table about 56. The game
+  -- stores more per value when saving; Railnet Health measured its serialized size in game.
+  local numbers = 10000 * #db.machines[1].h
+  local fields = 0
+  for _ in pairs(db.machines[1]) do fields = fields + 1 end
+  local bytes = numbers * 16 + 10000 * (fields * 40 + 2 * 56) + 10000 * (16 + 40)
+  print(string.format("memory estimate: 10,000 machines with a full hour: %d ring numbers, %d fields each, about %.1f MB in Lua",
+    numbers, fields, bytes / 1048576))
+  check("memory: under 16 MB in Lua at 10,000 machines", bytes < 16 * 1048576, bytes)
+end
+
+print(string.format("data layer: %d passed, %d failed", passed, failed))
+return failed

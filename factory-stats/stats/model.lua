@@ -1,0 +1,251 @@
+-- The data layer's model: machines, their samples and their figures (spec sections 5 and 7).
+-- Pure Lua: collect.lua turns the game into calls here, and the tests drive it directly.
+--
+-- db = {
+--   machines = { [unit] = machine },  list = { unit, ... },  pos = { [unit] = index in list },
+--   round = the sampling round (see due_samples),  credit, crafts_credit, crafts_next,  seed,
+-- }
+-- machine = {
+--   unit, force, surface, name,          what it is (set by the caller)
+--   e,                                   the entity, opaque here (collect.lua's)
+--   recipe,                              "name@quality" or false; seen once sampled
+--   state, since,                        its state at the last sample, and since when
+--   last,                                the tick of its last sample
+--   first,                               when its figures start (added, or its recipe changed)
+--   pf, crafts_since                     products_finished at the last crafts read; the tick of the first
+--   speed, prod, energy,                 crafting speed, total productivity, recipe time (s)
+--   h,                                   its ring (ring.lua), created at the first sample
+-- }
+local ring = require("stats/ring")
+
+local M = {}
+
+M.PERIOD = 300          -- ticks between two samples of one machine (5 s)
+M.CRAFTS_PERIOD = 3600  -- ticks between two crafts reads of one machine (1 min)
+M.MIN_SAMPLES = 30      -- fewer than this: figures are shown greyed (spec section 7)
+
+-- State numbers, in ring order.
+M.WORKING, M.STARVED, M.BLOCKED, M.DOWN, M.OTHER = 1, 2, 3, 4, 5
+M.STATE_NAMES = { "working", "starved", "blocked", "down", "other" }
+
+-- Status name (defines.entity_status) to state, spec section 5.2. Anything else is Other.
+M.STATE_OF = {
+  working = 1, normal = 1, low_power = 1, preparing_rocket_for_launch = 1, launching_rocket = 1,
+  item_ingredient_shortage = 2, fluid_ingredient_shortage = 2, no_ingredients = 2,
+  no_input_fluid = 2, waiting_for_source_items = 2, missing_required_fluid = 2,
+  full_output = 3, full_burnt_result_output = 3, waiting_for_space_in_destination = 3,
+  waiting_to_launch_rocket = 3,
+  no_power = 4, no_fuel = 4, no_recipe = 4, recipe_not_researched = 4,
+  disabled_by_control_behavior = 4, disabled_by_script = 4, marked_for_deconstruction = 4, frozen = 4,
+  not_plugged_in_electric_network = 4, recharging_after_power_outage = 4, paused = 4, disabled = 4,
+}
+
+function M.state_of(status_name)
+  return M.STATE_OF[status_name] or M.OTHER
+end
+
+function M.new(tick)
+  return {
+    machines = {}, list = {}, pos = {},
+    round = nil, credit = 0,
+    crafts_credit = 0, crafts_next = 1,
+    seed = 20261208,
+    created = tick,
+  }
+end
+
+---------------------------------------------------------------------------
+-- The machine list
+---------------------------------------------------------------------------
+
+-- Adds a machine record (unit, force, surface, name, e). Returns false if already known.
+function M.add(db, rec, tick)
+  local unit = rec.unit
+  if db.machines[unit] then return false end
+  rec.first = tick
+  rec.since = tick
+  db.machines[unit] = rec
+  local list = db.list
+  list[#list + 1] = unit
+  db.pos[unit] = #list
+  return true
+end
+
+-- Removes a machine: the last one in the list takes its place.
+function M.remove(db, unit)
+  local i = db.pos[unit]
+  if not i then return false end
+  local list = db.list
+  local last = list[#list]
+  list[i] = last
+  db.pos[last] = i
+  list[#list] = nil
+  db.pos[unit] = nil
+  db.machines[unit] = nil
+  return true
+end
+
+---------------------------------------------------------------------------
+-- Scheduling
+---------------------------------------------------------------------------
+
+local function random(db, n)
+  -- A small deterministic generator (multiplayer: every client draws the same numbers).
+  db.seed = (db.seed * 1103515245 + 12345) % 2147483648
+  return db.seed % n
+end
+
+local function gcd(a, b)
+  while b ~= 0 do a, b = b, a % b end
+  return a
+end
+
+-- A new round visits every machine once, in an order that changes each round: a random start
+-- and a random step coprime with the count. A machine is then sampled at a different point of
+-- the 5 seconds each round, so a build that runs on a fixed cycle can't stay in step with its
+-- samples (spec section 7, "Sampling and aliasing").
+local function new_round(db)
+  local n = #db.list
+  local step = 1
+  if n > 2 then
+    for _ = 1, 8 do
+      local s = 1 + random(db, n - 1)
+      if gcd(s, n) == 1 then step = s break end
+    end
+  end
+  db.round = { n = n, start = n > 0 and random(db, n) or 0, step = step, k = 0 }
+end
+
+-- The units to sample this tick. Each machine is sampled once per PERIOD ticks; with more
+-- machines than cap * PERIOD, at most cap a tick, and each machine less often.
+function M.due_samples(db, cap)
+  local n = #db.list
+  local out = {}
+  if n == 0 then return out end
+  -- Whole-number credit, in machines x ticks: exact, so no sample is lost to rounding.
+  db.credit = db.credit + math.min(n, cap * M.PERIOD)
+  local take = math.floor(db.credit / M.PERIOD)
+  db.credit = db.credit - take * M.PERIOD
+  for _ = 1, take do
+    local r = db.round
+    if not r or r.k >= r.n or r.n == 0 then
+      new_round(db)
+      r = db.round
+      if r.n == 0 then break end
+    end
+    local i = (r.start + r.k * r.step) % r.n + 1
+    r.k = r.k + 1
+    -- The list may have shrunk since the round began; a gone index is skipped.
+    local unit = db.list[i]
+    if unit then out[#out + 1] = unit end
+  end
+  return out
+end
+
+-- The units whose crafts to read this tick: in list order, each once per CRAFTS_PERIOD.
+function M.due_crafts(db)
+  local n = #db.list
+  local out = {}
+  if n == 0 then return out end
+  db.crafts_credit = db.crafts_credit + n
+  local take = math.floor(db.crafts_credit / M.CRAFTS_PERIOD)
+  db.crafts_credit = db.crafts_credit - take * M.CRAFTS_PERIOD
+  for _ = 1, take do
+    if db.crafts_next > n then db.crafts_next = 1 end
+    out[#out + 1] = db.list[db.crafts_next]
+    db.crafts_next = db.crafts_next + 1
+  end
+  return out
+end
+
+---------------------------------------------------------------------------
+-- Observations
+---------------------------------------------------------------------------
+
+-- Starts the machine's figures afresh (its recipe changed).
+local function restart(m, tick)
+  m.h = nil
+  m.first = tick
+  m.pf = nil
+  m.crafts_since = nil
+  m.last = nil
+end
+
+-- One sample: the machine's state (1 to 5) and its recipe key ("name@quality", or false).
+function M.sample(db, unit, tick, state, recipe)
+  local m = db.machines[unit]
+  if not m then return end
+  if m.recipe ~= nil and m.recipe ~= recipe then restart(m, tick) end
+  m.recipe = recipe
+  local span = m.last and math.min(tick - m.last, ring.BUCKET) or M.PERIOD
+  m.h = m.h or ring.new()
+  ring.add_sample(m.h, tick, state, span)
+  m.last = tick
+  if m.state ~= state then
+    m.state = state
+    m.since = tick
+  end
+end
+
+-- One crafts read: products_finished, and what's needed to judge it.
+-- prod is the total productivity (0.5 for +50%), energy the recipe's time in seconds.
+function M.crafts(db, unit, tick, pf, speed, prod, energy)
+  local m = db.machines[unit]
+  if not m then return end
+  if m.pf and pf >= m.pf then
+    m.h = m.h or ring.new()
+    ring.add_crafts(m.h, tick, pf - m.pf)
+  elseif not m.pf then
+    m.crafts_since = tick   -- the first read only sets the baseline
+  end
+  m.pf, m.speed, m.prod, m.energy = pf, speed, prod, energy
+end
+
+---------------------------------------------------------------------------
+-- Figures
+---------------------------------------------------------------------------
+
+-- A machine's figures over the last `minutes` (spec section 5.3). Shares are of all samples
+-- (down) or of the samples not down (working, starved, blocked, other); performance and
+-- rates are nil when they can't be worked out.
+function M.figures(m, now, minutes)
+  local counts, span, finished = ring.window(m.h, now, minutes)
+  local total = counts[1] + counts[2] + counts[3] + counts[4] + counts[5]
+  local f = { samples = total, counts = counts, enough = total >= M.MIN_SAMPLES, finished = finished }
+  if total == 0 then return f end
+  local up = total - counts[M.DOWN]
+  f.availability = up / total
+  f.down = counts[M.DOWN] / total
+  if up > 0 then
+    f.working = counts[M.WORKING] / up
+    f.starved = counts[M.STARVED] / up
+    f.blocked = counts[M.BLOCKED] / up
+    f.other = counts[M.OTHER] / up
+  end
+  -- Normal crafts: products_finished counts bonus crafts too (spec section 4a).
+  local crafts = finished / (1 + (m.prod or 0))
+  f.crafts = crafts
+  if m.crafts_since then
+    f.crafts_per_min = crafts * 3600 / ring.covered(now, minutes, m.crafts_since)
+  end
+  local working_ticks = span * counts[M.WORKING] / total
+  if m.speed and m.energy and m.speed > 0 and m.energy > 0 and working_ticks > 0 then
+    local possible = working_ticks * m.speed / (m.energy * 60)
+    f.possible = possible
+    f.performance = crafts / possible
+  end
+  return f
+end
+
+-- What the machine consumes per minute, from its normal crafts and its recipe's ingredients
+-- ({ { type, name, amount }, ... }): { ["iron-plate"] = 24, ... }.
+function M.consumption(f, ingredients)
+  local out = {}
+  if not f.crafts_per_min then return out end
+  for _, ing in pairs(ingredients) do
+    out[ing.name] = (out[ing.name] or 0) + ing.amount * f.crafts_per_min
+  end
+  return out
+end
+
+return M

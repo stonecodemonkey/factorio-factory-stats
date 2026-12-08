@@ -100,7 +100,7 @@ Each sample reads the machine's `status` and sorts it into one of four states. T
 | **Working** | `working`, `normal`, `low_power`, `preparing_rocket_for_launch`, `launching_rocket` | Crafting. Low power slows a machine without stopping it, so it shows up in performance (5.3), not here |
 | **Starved** | `item_ingredient_shortage`, `fluid_ingredient_shortage`, `no_ingredients`, `no_input_fluid`, `waiting_for_source_items`, `missing_required_fluid` | Waiting for input |
 | **Blocked** | `full_output`, `full_burnt_result_output`, `waiting_for_space_in_destination`, `waiting_to_launch_rocket` | Waiting for its output to be taken away |
-| **Down** | `no_power`, `no_fuel`, `no_recipe`, `recipe_not_researched`, `disabled_by_control_behavior`, `disabled_by_script`, `marked_for_deconstruction`, `frozen` | Not a supply chain problem |
+| **Down** | `no_power`, `no_fuel`, `no_recipe`, `recipe_not_researched`, `disabled_by_control_behavior`, `disabled_by_script`, `marked_for_deconstruction`, `frozen`, `not_plugged_in_electric_network`, `recharging_after_power_outage`, `paused`, `disabled` | Not a supply chain problem |
 
 A furnace with nothing in its input reports a starved status, as does an assembler, so an idle furnace line counts as starved. That is intended: a furnace with no ore is starved.
 
@@ -209,7 +209,7 @@ Adapted under the same MIT licence:
 | # | Work | Done when |
 | --- | --- | --- |
 | 0 | Probe, read-only in the user's own save: statuses per machine kind; `products_finished` with productivity; a furnace's recipe when idle; input inventories and fluid storages; read costs; the relative GUI anchors; the keybinding | **Done, Dec 8, 2026:** two runs, section 4a. Carried to milestone 1: reading the recipe research productivity bonus |
-| 1 | Data layer and unit tests | Tests pass; the scenes' figures match their known answers |
+| 1 | Data layer and unit tests | Tests pass; the scenes' figures match their known answers. **Built Dec 8, 2026:** 41 tests pass; waiting on the scenes and on `/fstats-data` in the user's save |
 | 2 | Window and shortcut; the Machines tab with filters, Show and Info | The scenes' starved and blocked machines are found; Info names what a starved one is short of |
 | 3 | The Items tab: consumers, makers and logistics | Values match the scenes |
 | 4 | Cost measured at 10,000 machines; release 1.0 | Targets in section 7 met; then the user uses it in their own builds before any release |

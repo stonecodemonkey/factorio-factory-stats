@@ -1,0 +1,168 @@
+-- The game side of the data layer (spec section 7). It turns the game into model calls:
+-- the machine list from one scan per surface and then build and destroy events; one status
+-- and recipe read per machine every 5 s; one products_finished read per machine a minute.
+-- All data is in storage.stats. Nothing here changes the world.
+local model = require("stats/model")
+
+local M = {}
+
+M.TYPES = { "assembling-machine", "furnace", "rocket-silo" }
+M.BUILD_FILTER = {
+  { filter = "type", type = "assembling-machine" },
+  { filter = "type", type = "furnace" },
+  { filter = "type", type = "rocket-silo" },
+}
+local IS_MACHINE = { ["assembling-machine"] = true, furnace = true, ["rocket-silo"] = true }
+local SETTING = "factory-stats-samples-per-tick"
+
+-- defines.entity_status value to state, built once per load from the names.
+local state_by_status
+
+local function states()
+  if not state_by_status then
+    state_by_status = {}
+    for name, value in pairs(defines.entity_status) do state_by_status[value] = model.state_of(name) end
+  end
+  return state_by_status
+end
+
+local function nm(x)
+  if x == nil then return "normal" end
+  if type(x) == "string" then return x end
+  return x.name
+end
+
+-- The machine's recipe, its quality's name, and its prototype-or-recipe (for energy).
+-- An idle furnace's comes from previous_recipe (spec section 4a).
+local function recipe_of(e)
+  local r, q = e.get_recipe()
+  if r then return r.name, nm(q), r end
+  if e.type == "furnace" then
+    local p = e.previous_recipe
+    if p then
+      local name = nm(p.name)
+      return name, nm(p.quality), prototypes.recipe[name]
+    end
+  end
+  return nil
+end
+
+---------------------------------------------------------------------------
+-- The machine list
+---------------------------------------------------------------------------
+
+function M.db()
+  local db = storage.stats
+  if not db then
+    db = model.new(game.tick)
+    db.version = 1
+    db.scan = {}
+    storage.stats = db
+  end
+  return db
+end
+
+-- Queues every surface for a scan; already known machines are kept as they are.
+function M.scan_all()
+  local db = M.db()
+  db.scan = {}
+  for _, surface in pairs(game.surfaces) do db.scan[#db.scan + 1] = surface.index end
+end
+
+function M.add(e)
+  if not (e and e.valid and IS_MACHINE[e.type] and e.unit_number) then return end
+  local db = M.db()
+  local added = model.add(db, {
+    unit = e.unit_number, force = e.force.index, surface = e.surface.index, name = e.name, e = e,
+  }, game.tick)
+  if added then script.register_on_object_destroyed(e) end
+end
+
+local function scan_step(db)
+  local index = table.remove(db.scan)
+  local surface = index and game.surfaces[index]
+  if not surface then return end
+  for _, e in pairs(surface.find_entities_filtered({ type = M.TYPES })) do M.add(e) end
+end
+
+function M.on_built(ev)
+  M.add(ev.entity or ev.destination)
+end
+
+function M.on_destroyed(ev)
+  if ev.type == defines.target_type.entity and ev.useful_id then
+    model.remove(M.db(), ev.useful_id)
+  end
+end
+
+---------------------------------------------------------------------------
+-- Reads
+---------------------------------------------------------------------------
+
+local cap_cache
+function M.cap()
+  if not cap_cache then
+    local s = settings.global[SETTING]
+    cap_cache = s and s.value or 50
+  end
+  return cap_cache
+end
+
+function M.on_setting_changed(ev)
+  if ev.setting == SETTING then cap_cache = nil end
+end
+
+local function sample(db, unit, tick, st)
+  local m = db.machines[unit]
+  if not m then return end
+  local e = m.e
+  if not e.valid then
+    model.remove(db, unit)
+    return
+  end
+  local name, quality = recipe_of(e)
+  model.sample(db, unit, tick, st[e.status] or model.OTHER, name and (name .. "@" .. quality) or false)
+end
+
+-- The total productivity: the entity's (modules, beacons, the machine's own bonus) plus the
+-- recipe's research bonus, which the entity's doesn't include (spec section 4a), capped at the
+-- recipe's maximum.
+local function productivity(e, name)
+  local prod = e.productivity_bonus or 0
+  local recipe = e.force.recipes[name]
+  if recipe then prod = prod + (recipe.productivity_bonus or 0) end
+  local proto = prototypes.recipe[name]
+  local cap = proto and proto.maximum_productivity
+  if cap and prod > cap then prod = cap end
+  return prod
+end
+
+local function read_crafts(db, unit, tick)
+  local m = db.machines[unit]
+  local e = m and m.e
+  if not (e and e.valid) then
+    if m then model.remove(db, unit) end
+    return
+  end
+  local name, _, r = recipe_of(e)
+  if not name then return end
+  model.crafts(db, unit, tick, e.products_finished, e.crafting_speed, productivity(e, name), r and r.energy)
+end
+
+function M.on_tick(ev)
+  local db = storage.stats
+  if not db then
+    -- A save that had the mod before the data layer existed: on_init and
+    -- on_configuration_changed may not run, so start here.
+    M.db()
+    M.scan_all()
+    return
+  end
+  if db.scan[1] then scan_step(db) end
+  local tick = ev.tick
+  local st = states()
+  for _, unit in ipairs(model.due_samples(db, M.cap())) do sample(db, unit, tick, st) end
+  for _, unit in ipairs(model.due_crafts(db)) do read_crafts(db, unit, tick) end
+end
+
+return M

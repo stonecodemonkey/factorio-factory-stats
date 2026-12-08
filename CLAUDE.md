@@ -1,11 +1,17 @@
 # Factory Stats
 
-A Factorio mod, planned Dec 8, 2026: for every crafting machine, whether it is working, starved or blocked and for how long (OEE-style figures per machine), and, when a machine is starved, where its ingredient is going (every machine that consumes that item, how much each takes, and the logistics network's stock). The spec is [docs/spec.md](docs/spec.md) and it is the source of truth. Milestone 0 (the probe, run twice in the user's own save) is done, Dec 8, 2026; findings in spec section 4a. Next is milestone 1: the data layer and unit tests.
+A Factorio mod, planned Dec 8, 2026: for every crafting machine, whether it is working, starved or blocked and for how long (OEE-style figures per machine), and, when a machine is starved, where its ingredient is going (every machine that consumes that item, how much each takes, and the logistics network's stock). The spec is [docs/spec.md](docs/spec.md) and it is the source of truth. Milestone 0 (the probe, run twice in the user's own save) is done, Dec 8, 2026; findings in spec section 4a. Milestone 1 (the data layer and unit tests) is built and waits for the in-game checks: the scenes in a test save, and `/fstats-data` in the user's own save.
 
 ## Layout
 
-- `factory-stats/` is the mod as Factorio loads it, and the root of a release zip. `control.lua` passes events to `devtools.lua`, which loads the development tools (now only `probe.lua`); a release replaces it with a stub returning `{}`.
-- `tests/` will run the data layer outside the game with lupa (Lua 5.2), against a mock of the game.
+- `factory-stats/` is the mod as Factorio loads it, and the root of a release zip. `control.lua` registers every event once and passes it to the data layer and to `devtools.lua`, which loads the development tools (`probe.lua`, `scenes.lua`, `kit.lua`, `/fstats-data`); a release replaces it with a stub returning `{}`.
+- `factory-stats/stats/`, the data layer:
+  - `ring.lua` (pure): one machine's hour as a dense array of 48 numbers, twelve 5-minute buckets of 4 fields: bucket number, the five state counts packed 7 bits each, the ticks the samples stand for, and `products_finished` counted.
+  - `model.lua` (pure): the machine list (`list`, `pos`, swap-remove), the schedules (`due_samples`: each machine once per 300 ticks under the per-tick cap, a new random start and coprime step each round against aliasing, whole-number credit so nothing is lost to rounding; `due_crafts`: each machine once per 3,600 ticks), observations (`sample`, `crafts`; a recipe change starts the figures afresh), and `figures` (shares, availability, performance, normal crafts = `products_finished` ÷ (1 + productivity)) and `consumption`. `STATE_OF` maps status names to the five states.
+  - `collect.lua`: the only module that touches the game. The list comes from a scan, one surface per tick, at install, configuration change, or the first tick if `storage.stats` is missing; then build and clone events and `on_object_destroyed`. It reads status and recipe per sample, and `products_finished`, crafting speed, productivity (entity plus the recipe's research bonus, capped at the recipe's maximum) and recipe time per crafts read. Data in `storage.stats`.
+  - `report.lua` (pure): the text dump behind `/fstats-data`.
+- `settings.lua`: the map setting `factory-stats-samples-per-tick` (default 50).
+- `tests/`: `python tests/run_tests.py` (lupa, Lua 5.2) runs `test_model.lua` (ring, schedules, figures, productivity, recipe changes, the report, a memory estimate: about 14 MB in Lua at 10,000 machines), compiles every Lua file, and runs `probe_smoke.py`, which dry-runs the probe and 20 minutes of the data layer's game adapter against a small fake game.
 - `tools/` will hold `package.py`, adapted from Railnet Health.
 - `docs/` holds the spec.
 
@@ -30,10 +36,14 @@ A Factorio mod, planned Dec 8, 2026: for every crafting machine, whether it is w
 Two kinds of test:
 
 - **Read-only probes in the user's own save.** The user asked for the milestone 0 probe to watch their real factory (Dec 8, 2026). Such a probe never builds, gives or changes anything: no kit, no force changes. Its run state stays out of `storage` (profilers can't be saved), so a reload mid-run ends it without a report.
-- **Built test setups in fresh saves**, later: every setup is built by command, every such command gives the test kit first (adapt Railnet Health's `kit.lua`).
+- **Built test setups in test saves only**: they build, power and stock entities and change the force. Every such command gives the test kit first (`kit.lua`, adapted from Railnet Health's).
 
 | Command | What it does | Output |
 | --- | --- | --- |
 | `/fstats-probe [seconds]` | Read-only. Census of the force's crafting machines on every surface, the cost of each read, then samples every machine round robin (one sample each per 5 s) for the given time (default 120 s): statuses per machine, the missing ingredient on starved samples, idle furnaces' recipes, fluid box layouts, and `products_finished` against crafts seen on up to 40 machines read every tick. Also adds a test button to machine windows. No keybinding (spec section 4) | `factory-stats-probe.txt` |
 | `/fstats-probe stop` / `clear` | Ends a run early and writes the report / removes the test buttons | — |
+| `/fstats-data [minutes]` | Read-only, any save. What the data layer holds: figures by machine kind, the most starved machines, the serialized size of `storage.stats` | `factory-stats-data.txt` |
+| `/fstats-data measure` | Read-only. Times the data layer's tick for 10 s | `factory-stats-measure.txt` |
+| `/fstats-scenes` / `report` / `clear` | TEST SAVES ONLY. Eight machines with known answers (starved, blocked, fed 48%, productivity +40%, steel with a +50% research bonus, fluid starved, unpowered, no recipe), fed every 10 s; `report` puts each one's figures beside the expected values | `factory-stats-scenes.txt` |
+| `/fstats-kit` | Gives the test kit again | — |
 | Opening a machine, its test button | Logged while the test buttons are on | `factory-stats-probe-gui.txt` |
