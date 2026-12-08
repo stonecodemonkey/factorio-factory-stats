@@ -168,7 +168,7 @@ Adapted under the same MIT licence:
 ## 10. Testing
 
 - **Unit tests** outside the game with lupa (Lua 5.2), against a mock of the game: state sorting, bucket rollover, shares and their sample counts, performance, consumption per item, recipe changes, the missing ingredient, removed machines, and a memory estimate.
-- **In-game probes** for every API fact the design depends on, starting with milestone 0.
+- **In-game probes** for every API fact the design depends on, starting with milestone 0. The milestone 0 probe is read-only and runs in the user's own save, so its statuses, costs and missing ingredients come from a real factory (decided Dec 8, 2026).
 - **Scenes** built by command for known answers: an assembler line with a starved stage, a blocked stage and a balanced one; a furnace column running out of ore; a chemical plant short of a fluid; a requester chest and a starved assembler on one logistic network.
 - **A stress factory** built by command on a lab surface, with 10,000 machines in a mix of states, for section 7's targets.
 - Tests run in fresh saves; every setup is built by command, and every test command gives the test kit.

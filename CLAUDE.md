@@ -1,10 +1,10 @@
 # Factory Stats
 
-A Factorio mod, planned Dec 8, 2026: for every crafting machine, whether it is working, starved or blocked and for how long (OEE-style figures per machine), and, when a machine is starved, where its ingredient is going (every machine that consumes that item, how much each takes, and the logistics network's stock). The spec is [docs/spec.md](docs/spec.md) and it is the source of truth. No code yet; next is milestone 0, the probe (spec section 11).
+A Factorio mod, planned Dec 8, 2026: for every crafting machine, whether it is working, starved or blocked and for how long (OEE-style figures per machine), and, when a machine is starved, where its ingredient is going (every machine that consumes that item, how much each takes, and the logistics network's stock). The spec is [docs/spec.md](docs/spec.md) and it is the source of truth. Milestone 0's probe is built (Dec 8, 2026) and waits for a run in the user's own save.
 
 ## Layout
 
-- `factory-stats/` will be the mod as Factorio loads it, and the root of a release zip. Created at milestone 0.
+- `factory-stats/` is the mod as Factorio loads it, and the root of a release zip. `control.lua` passes events to `devtools.lua`, which loads the development tools (now only `probe.lua`); a release replaces it with a stub returning `{}`.
 - `tests/` will run the data layer outside the game with lupa (Lua 5.2), against a mock of the game.
 - `tools/` will hold `package.py`, adapted from Railnet Health.
 - `docs/` holds the spec.
@@ -25,4 +25,15 @@ A Factorio mod, planned Dec 8, 2026: for every crafting machine, whether it is w
 
 ## In-game tests
 
-Once the mod exists, link it with a junction (`%APPDATA%\Factorio\mods\factory-stats` to `factory-stats/` here). The user tests in fresh saves; every setup is built by command, every test command gives the test kit first (adapt Railnet Health's `kit.lua`), and results go to `%APPDATA%\Factorio\script-output\`.
+`%APPDATA%\Factorio\modsactory-stats` is a junction to `factory-stats/` here (made Dec 8, 2026), so edits are live (control-side Lua needs a save and reload; `info.json`, `data.lua` and `locale/` need a restart). Results go to `%APPDATA%\Factorio\script-output\`, which Claude reads directly.
+
+Two kinds of test:
+
+- **Read-only probes in the user's own save.** The user asked for the milestone 0 probe to watch their real factory (Dec 8, 2026). Such a probe never builds, gives or changes anything: no kit, no force changes. Its run state stays out of `storage` (profilers can't be saved), so a reload mid-run ends it without a report.
+- **Built test setups in fresh saves**, later: every setup is built by command, every such command gives the test kit first (adapt Railnet Health's `kit.lua`).
+
+| Command | What it does | Output |
+| --- | --- | --- |
+| `/fstats-probe [seconds]` | Read-only. Census of the force's crafting machines on every surface, the cost of each read, then samples every machine round robin (one sample each per 5 s) for the given time (default 120 s): statuses per machine, the missing ingredient on starved samples, idle furnaces' recipes, fluid box layouts, and `products_finished` against crafts seen on up to 40 machines read every tick. Also adds a test button to machine windows | `factory-stats-probe.txt` |
+| `/fstats-probe stop` / `clear` | Ends a run early and writes the report / removes the test buttons | — |
+| Opening a machine, its test button, Ctrl + Shift + F | Logged while the test buttons are on | `factory-stats-probe-gui.txt` |

@@ -1,0 +1,12 @@
+{
+  "name": "factory-stats",
+  "version": "0.0.1",
+  "title": "Factory Stats",
+  "author": "stonecodemonkey",
+  "factorio_version": "2.1",
+  "dependencies": [
+    "base >= 2.1",
+    "space-age >= 2.1"
+  ],
+  "description": "In development. For every crafting machine: how much of its time it spends working, starved or blocked, and where a starved ingredient is going."
+}
