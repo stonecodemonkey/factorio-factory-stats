@@ -150,7 +150,7 @@ end
 -- One profiled pass of fn over the list; the profiler ends up as the average per read.
 local function bench(list, fn)
   local n = math.min(#list, BENCH_MAX)
-  local p = game.create_profiler()
+  local p = helpers.create_profiler()
   for i = 1, n do
     local e = list[i]
     if e.valid then fn(e) end
@@ -175,7 +175,7 @@ local function start(player, seconds)
 
   -- Census, timed: this is the one full scan the mod would make at install.
   local list, census = {}, {}
-  local find = game.create_profiler()
+  local find = helpers.create_profiler()
   for _, surface in pairs(game.surfaces) do
     local found = surface.find_entities_filtered({ type = TYPES, force = force })
     for _, e in pairs(found) do
@@ -264,7 +264,7 @@ local function start(player, seconds)
     lines = lines, status_names = sn,
     counts = {},          -- machine name -> status name -> samples
     samples = 0, sample_ticks = 0,
-    profiler = game.create_profiler(true),
+    profiler = helpers.create_profiler(true),
     starved = {}, starved_shortfalls = {}, idle_furnaces = {}, layouts = {},
     watch = watch,
   }
