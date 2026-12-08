@@ -57,6 +57,14 @@ local function gps(e)
   return string.format("[gps=%d,%d,%s]", math.floor(e.position.x), math.floor(e.position.y), e.surface.name)
 end
 
+-- A property read that may not exist on every machine type (2.1 raises an error for some,
+-- such as fluidbox on a machine without fluid boxes). Returns nil instead.
+local function get(e, key)
+  local ok, v = pcall(function() return e[key] end)
+  if ok then return v end
+  return nil
+end
+
 local function inc(t, k, n)
   t[k] = (t[k] or 0) + (n or 1)
 end
@@ -116,8 +124,8 @@ local function ingredients_check(e, recipe, quality)
         n = c
       end
     else
-      local fb = e.fluidbox
-      for i = 1, #fb do
+      local fb = get(e, "fluidbox")
+      for i = 1, fb and #fb or 0 do
         local f = fb[i]
         if f and f.name == ing.name then n = n + f.amount end
       end
@@ -129,7 +137,8 @@ local function ingredients_check(e, recipe, quality)
 end
 
 local function fluidbox_layout(e)
-  local fb = e.fluidbox
+  local fb = get(e, "fluidbox")
+  if not fb then return "no fluidbox (reading it is an error)" end
   local parts = {}
   for i = 1, #fb do
     local ok, p = pcall(fb.get_prototype, i)
@@ -148,16 +157,24 @@ local function say(player, text)
 end
 
 -- One profiled pass of fn over the list; the profiler ends up as the average per read.
+-- Each read is guarded with pcall, whose own cost is measured separately (bench of a no-op).
+-- Returns the profiler, the count, and the machine names the read failed on.
 local function bench(list, fn)
   local n = math.min(#list, BENCH_MAX)
+  local failed = {}
   local p = helpers.create_profiler()
   for i = 1, n do
     local e = list[i]
-    if e.valid then fn(e) end
+    if e.valid then
+      local ok, err = pcall(fn, e)
+      if not ok and not failed[e.name] then failed[e.name] = (tostring(err):gsub("\n.*", "")) end
+    end
   end
   p.stop()
   if n > 0 then p.divide(n) end
-  return p, n
+  local parts = {}
+  for _, name in ipairs(sorted_keys(failed)) do parts[#parts + 1] = name .. " (" .. failed[name] .. ")" end
+  return p, n, #parts > 0 and ("  FAILED on: " .. table.concat(parts, "; ")) or ""
 end
 
 ---------------------------------------------------------------------------------------------
@@ -216,22 +233,24 @@ local function start(player, seconds)
 
   -- Read costs, over the whole list.
   out("== Cost of one read (average over up to ", tostring(BENCH_MAX), " machines) ==")
-  local p, n = bench(list, function(e) local _ = e.status end)
-  out("status: ", p, "  (", tostring(n), " reads)")
-  p = bench(list, function(e) local _ = e.get_recipe() end)
-  out("get_recipe(): ", p)
-  p = bench(list, function(e) local _ = e.products_finished end)
-  out("products_finished: ", p)
-  p = bench(list, function(e) local _ = e.crafting_speed end)
-  out("crafting_speed: ", p)
-  p = bench(list, function(e) local _ = e.crafting_progress end)
-  out("crafting_progress: ", p)
-  p = bench(list, function(e) local i = input_inventory(e); if i then local _ = i.get_contents() end end)
-  out("input inventory get_contents(): ", p)
-  p = bench(list, function(e) local fb = e.fluidbox; for i = 1, #fb do local _ = fb[i] end end)
-  out("all fluid boxes: ", p)
-  p = bench(list, function(e) local r, q = recipe_of(e); if r then ingredients_check(e, r, q) end end)
-  out("naming the missing ingredient (recipe plus inputs): ", p)
+  local p, n, f = bench(list, function() end)
+  out("pcall alone (included in every figure below): ", p, "  (", tostring(n), " reads)")
+  p, n, f = bench(list, function(e) local _ = e.status end)
+  out("status: ", p, f)
+  p, n, f = bench(list, function(e) local _ = e.get_recipe() end)
+  out("get_recipe(): ", p, f)
+  p, n, f = bench(list, function(e) local _ = e.products_finished end)
+  out("products_finished: ", p, f)
+  p, n, f = bench(list, function(e) local _ = e.crafting_speed end)
+  out("crafting_speed: ", p, f)
+  p, n, f = bench(list, function(e) local _ = e.crafting_progress end)
+  out("crafting_progress: ", p, f)
+  p, n, f = bench(list, function(e) local i = input_inventory(e); if i then local _ = i.get_contents() end end)
+  out("input inventory get_contents(): ", p, f)
+  p, n, f = bench(list, function(e) local fb = e.fluidbox; for i = 1, #fb do local _ = fb[i] end end)
+  out("all fluid boxes: ", p, f)
+  p, n, f = bench(list, function(e) local r, q = recipe_of(e); if r then ingredients_check(e, r, q) end end)
+  out("naming the missing ingredient (recipe plus inputs): ", p, f)
   out("")
 
   -- Machines read every tick, to see whether products_finished counts crafts, products or
@@ -239,16 +258,17 @@ local function start(player, seconds)
   local watch, with_prod, without = {}, 0, 0
   for _, e in ipairs(list) do
     if with_prod >= WATCH_EACH and without >= WATCH_EACH then break end
-    if e.valid and e.status == defines.entity_status.working then
-      local r = e.get_recipe()
-      local speed = e.crafting_speed
+    if e.valid and get(e, "status") == defines.entity_status.working then
+      local r = recipe_of(e)
+      local speed = get(e, "crafting_speed")
       if r and speed and speed > 0 and r.energy / speed * 60 >= MIN_CRAFT_TICKS then
-        local prod = (e.productivity_bonus or 0) > 0
+        local prod = (get(e, "productivity_bonus") or 0) > 0
         if (prod and with_prod < WATCH_EACH) or (not prod and without < WATCH_EACH) then
           if prod then with_prod = with_prod + 1 else without = without + 1 end
           watch[#watch + 1] = {
-            e = e, recipe = r.name, prod = e.productivity_bonus or 0,
-            pf = e.products_finished, progress = e.crafting_progress, bonus = e.bonus_progress or 0,
+            e = e, recipe = r.name, prod = get(e, "productivity_bonus") or 0,
+            pf = get(e, "products_finished") or 0, progress = get(e, "crafting_progress") or 0,
+            bonus = get(e, "bonus_progress") or 0,
             crafts = 0, bonus_crafts = 0, where = gps(e), name = e.name,
             products = #r.products > 0 and (r.products[1].amount or r.products[1].amount_max or 1) or 0,
           }
@@ -265,7 +285,7 @@ local function start(player, seconds)
     counts = {},          -- machine name -> status name -> samples
     samples = 0, sample_ticks = 0,
     profiler = helpers.create_profiler(true),
-    starved = {}, starved_shortfalls = {}, idle_furnaces = {}, layouts = {},
+    starved = {}, starved_shortfalls = {}, idle_furnaces = {}, layouts = {}, errors = {}, shown = {},
     watch = watch,
   }
   say(player, string.format("watching %d crafting machines for %d s (%d samples a tick, %d machines read every tick). Keep playing; the report goes to script-output/%s.",
@@ -287,7 +307,8 @@ local function sample(run, e)
     if r then
       local short, have = ingredients_check(e, r, q)
       inc(run.starved_shortfalls, #short == 0 and "none found" or (#short == 1 and "one" or "several"))
-      if #run.starved < EXAMPLES then
+      if #run.starved < EXAMPLES and not run.shown["s" .. (e.unit_number or gps(e))] then
+        run.shown["s" .. (e.unit_number or gps(e))] = true
         run.starved[#run.starved + 1] = string.format("%s %s, %s (%s, %s): status %s; short of %s; holds %s",
           name, gps(e), r.name, nm(q), from, status, #short == 0 and "NOTHING" or table.concat(short, ", "), table.concat(have, ", "))
       end
@@ -295,7 +316,9 @@ local function sample(run, e)
       inc(run.starved_shortfalls, "no recipe found")
     end
   end
-  if e.type == "furnace" and #run.idle_furnaces < EXAMPLES and state ~= "working" then
+  if e.type == "furnace" and #run.idle_furnaces < EXAMPLES and state ~= "working"
+      and not run.shown["f" .. (e.unit_number or gps(e))] then
+    run.shown["f" .. (e.unit_number or gps(e))] = true
     local okc, cur = pcall(e.get_recipe)
     local okp, prev = pcall(function() return e.previous_recipe end)
     local prev_text = "nil"
@@ -317,6 +340,14 @@ local function finish()
   run.profiler.stop()
   if ticks > 0 then run.profiler.divide(ticks) end
   out(string.format("%d samples over %d ticks, %d machines a tick. Average cost a tick: ", run.samples, ticks, run.per_tick), run.profiler, ".")
+  out("")
+
+  if next(run.errors) then
+    out("Samples that raised an error:")
+    for _, k in ipairs(sorted_keys(run.errors, true)) do out("  ", k, " (", tostring(run.errors[k]), " times)") end
+  else
+    out("No sample raised an error.")
+  end
   out("")
 
   out("== Statuses seen, per machine (share of its samples) ==")
@@ -344,7 +375,7 @@ local function finish()
   out("Crafts are counted when crafting_progress falls, bonus crafts when bonus_progress falls.")
   for _, w in ipairs(run.watch) do
     if w.e.valid then
-      local delta = w.e.products_finished - w.pf
+      local delta = (get(w.e, "products_finished") or 0) - w.pf
       out(string.format("  %s %s %s, productivity +%d%%, %g per craft: crafts %d, bonus %d, products_finished +%d",
         w.name, w.where, w.recipe, math.floor(w.prod * 100 + 0.5), w.products, w.crafts, w.bonus_crafts, delta))
     end
@@ -384,7 +415,7 @@ function M.on_tick(e)
   for _, w in ipairs(run.watch) do
     local m = w.e
     if m.valid then
-      local p, b = m.crafting_progress, m.bonus_progress or 0
+      local p, b = get(m, "crafting_progress") or 0, get(m, "bonus_progress") or 0
       if p < w.progress then w.crafts = w.crafts + 1 end
       if b < w.bonus then w.bonus_crafts = w.bonus_crafts + 1 end
       w.progress, w.bonus = p, b
@@ -398,7 +429,13 @@ function M.on_tick(e)
     if n == 0 then break end
     local m = list[run.next]
     run.next = run.next % n + 1
-    if m.valid then sample(run, m) end
+    if m.valid then
+      local ok, err = pcall(sample, run, m)
+      if not ok then
+        local k = m.name .. ": " .. (tostring(err):gsub("\n.*", ""))
+        inc(run.errors, k)
+      end
+    end
   end
   run.profiler.stop()
 end

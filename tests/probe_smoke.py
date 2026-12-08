@@ -1,0 +1,135 @@
+"""Dry run of the milestone 0 probe against a tiny fake game (lupa, Lua 5.2).
+
+It catches Lua errors and nil reads before an in-game run; it does not check the game's
+own behaviour. Run: python tests/probe_smoke.py
+"""
+import pathlib
+import sys
+
+from lupa import lua52
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+MOD = ROOT / "factory-stats"
+
+FAKE = r"""
+local files = {}
+local cmd_fn
+local tick = 0
+storage = {}
+local function profiler()
+  local p = {}
+  function p.stop() end
+  function p.restart() end
+  function p.reset() end
+  function p.divide() end
+  return p
+end
+helpers = {
+  create_profiler = profiler,
+  write_file = function(name, data, append)
+    if type(data) == "table" then
+      local parts = {}
+      for i = 2, #data do parts[#parts + 1] = type(data[i]) == "table" and "<profiler>" or tostring(data[i]) end
+      data = table.concat(parts)
+    end
+    files[name] = (append and files[name] or "") .. data
+  end,
+}
+defines = {
+  entity_status = { working = 1, no_power = 2, item_ingredient_shortage = 3, full_output = 4, fluid_ingredient_shortage = 5, no_recipe = 6, something_new = 7 },
+  inventory = { furnace_source = 2, assembling_machine_input = 2, rocket_silo_input = 2, furnace_result = 3, assembling_machine_output = 3 },
+  relative_gui_type = { assembling_machine_gui = 1, furnace_gui = 2, rocket_silo_gui = 3 },
+  relative_gui_position = { right = 1 },
+}
+prototypes = { recipe = {} }
+script = { active_mods = { base = "2.1.25" } }
+commands = { add_command = function(name, help, fn) cmd_fn = fn end }
+
+local function recipe(name, ings, energy)
+  local r = { name = name, ingredients = ings, energy = energy, products = { { amount = 1 } } }
+  prototypes.recipe[name] = r
+  return r
+end
+local gear = recipe("iron-gear-wheel", { { type = "item", name = "iron-plate", amount = 2 } }, 0.5)
+local plastic = recipe("plastic-bar", { { type = "item", name = "coal", amount = 1 }, { type = "fluid", name = "petroleum-gas", amount = 20 } }, 1)
+local smelt = recipe("iron-plate", { { type = "item", name = "iron-ore", amount = 1 } }, 3.2)
+
+local surface = { name = "nauvis" }
+local function inventory(contents)
+  return {
+    get_item_count = function(item) local n = type(item) == "table" and item.name or item return contents[n] or 0 end,
+    get_contents = function() return {} end,
+  }
+end
+local function machine(name, kind, status, r, contents, fluid, prod)
+  local e = {
+    valid = true, name = name, type = kind, status = status, surface = surface, position = { x = 1.5, y = 2.5 },
+    products_finished = 10, crafting_speed = 1.25, crafting_progress = 0.5, bonus_progress = 0, productivity_bonus = prod or 0,
+    object_name = "LuaEntity",
+  }
+  e.get_recipe = function() return r, r and "normal" or nil end
+  e.get_inventory = function() return inventory(contents or {}) end
+  local mt = {}
+  if fluid then
+    e.fluidbox = setmetatable({ fluid }, { __len = function() return 1 end })
+    e.fluidbox.get_prototype = function(i) return { object_name = "LuaFluidBoxPrototype", production_type = "input" } end
+  else
+    -- 2.1 raises an error for fluidbox on a machine without one.
+    mt.__index = function(t, k) if k == "fluidbox" or k == "previous_recipe" then error("LuaEntity doesn't contain key " .. k) end end
+  end
+  return setmetatable(e, mt)
+end
+local list = {
+  machine("assembling-machine-3", "assembling-machine", 1, gear, { ["iron-plate"] = 10 }, nil, 0.4),
+  machine("assembling-machine-3", "assembling-machine", 3, gear, {}),
+  machine("chemical-plant", "chemical-plant" and "assembling-machine", 5, plastic, { coal = 5 }, { name = "petroleum-gas", amount = 3 }),
+  machine("electric-furnace", "furnace", 3, nil, {}),
+  machine("assembling-machine-2", "assembling-machine", 7, gear, {}),
+}
+surface.find_entities_filtered = function() return list end
+
+local players = {}
+local player = { index = 1, valid = true, force = { name = "player" }, opened = nil, opened_gui_type = 0 }
+player.print = function(s) print("print: " .. s) end
+local relative = {}
+player.gui = { relative = setmetatable({}, { __index = function(t, k) if k == "add" then return function(spec) local f = { valid = true, destroy = function() relative[spec.name] = nil end } f.add = function() return {} end relative[spec.name] = f return f end end return relative[k] end }) }
+game = {
+  surfaces = { nauvis = surface },
+  get_player = function() return player end,
+  print = print,
+}
+setmetatable(game, { __index = function(t, k) if k == "tick" then return tick end error("LuaGameScript doesn't contain key " .. k) end })
+
+return {
+  run = function(arg) cmd_fn({ player_index = 1, parameter = arg }) end,
+  advance = function(dev, n)
+    for _ = 1, n do
+      tick = tick + 1
+      for _, m in ipairs(list) do m.crafting_progress = (m.crafting_progress + 0.3) % 1 end
+      dev.on_tick({ tick = tick })
+    end
+  end,
+  files = files,
+}
+"""
+
+
+def main():
+    lua = lua52.LuaRuntime(unpack_returned_tuples=True)
+    lua.execute(f'package.path = "{MOD.as_posix()}/?.lua;" .. package.path')
+    fake = lua.execute(FAKE)
+    dev = lua.eval('require("devtools")')
+    fake.run("2")
+    fake.advance(dev, 2 * 60 + 5)
+    report = fake.files["factory-stats-probe.txt"]
+    print(report)
+    print("--- gui file ---")
+    print(fake.files["factory-stats-probe-gui.txt"])
+    for must in ("== Census ==", "== Sampling ==", "No sample raised an error", "something_new", "short of iron-plate"):
+        if must not in report:
+            sys.exit(f"FAIL: report lacks {must!r}")
+    print("OK: the probe ran to its report")
+
+
+if __name__ == "__main__":
+    main()
