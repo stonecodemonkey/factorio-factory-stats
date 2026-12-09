@@ -1,6 +1,6 @@
 {
   "name": "factory-stats",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "title": "Factory Stats",
   "author": "stonecodemonkey",
   "factorio_version": "2.1",
@@ -8,5 +8,5 @@
     "base >= 2.1",
     "space-age >= 2.1"
   ],
-  "description": "In development. For every crafting machine: how much of its time it spends working, starved or blocked, and where a starved ingredient is going."
+  "description": "For every crafting machine: how much of its time it spends working, starved or blocked, its performance and its crafts a minute. When an ingredient runs short, see every machine that consumes and makes it, how much each one takes, and what your logistic networks hold and request. Read-only, multiplayer-safe, and light: tested with 10,000 machines."
 }

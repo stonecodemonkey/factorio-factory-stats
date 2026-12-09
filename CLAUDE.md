@@ -14,7 +14,7 @@ A Factorio mod, planned Dec 8, 2026: for every crafting machine, whether it is w
 - `gui.lua`: the window (milestone 2). Opens from the `factory-stats-toggle` shortcut (no keybinding). Surface and window (5 min or 1 h) drop-downs, filters (state now, machine, recipe, ingredient), totals, a table sortable by any column that updates in place every 5 s, Show (remote view) and Info (one machine read live when clicked: each ingredient held, per craft, per minute, short ones marked). A Machines / Items switch: the Items tab (one item or fluid: consumers, makers, logistic networks; `read_logistics`, which finds the chests requesting the item once a minute and reads only them every 5 s) opens from its picker or from an ingredient in Info. Per-player state and the running job in `storage.gui`.
 - `settings.lua`: the map setting `factory-stats-samples-per-tick` (default 50).
 - `tests/`: `python tests/run_tests.py` (lupa, Lua 5.2) runs `test_model.lua` (ring, schedules, figures, productivity, recipe changes, the report, a memory estimate: about 14 MB in Lua at 10,000 machines), the Machines tab's list, compiles every Lua file, and runs `probe_smoke.py`, which dry-runs the probe, 20 minutes of the data layer's game adapter, and the window (open, Info, Show, sort, filters, refresh, close) against a small fake game.
-- `tools/` will hold `package.py`, adapted from Railnet Health.
+- `tools/package.py` builds `dist/factory-stats_<version>.zip` (`--draft` without the thumbnail check): `devtools.lua` becomes a stub returning `{}`, and the development modules (`kit`, `scenes`, `probe`, `stress`, `stats/report`) are left out. Add new development-only modules to its `DEV_MODULES`.
 - `docs/` holds the spec.
 
 ## Target and rules

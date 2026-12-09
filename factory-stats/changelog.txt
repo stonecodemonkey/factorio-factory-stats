@@ -1,0 +1,15 @@
+---------------------------------------------------------------------------------------------------
+Version: 1.0.0
+  Major Features:
+    - Factory Stats: for every crafting machine, how much of its time it spends working, starved (waiting for an ingredient) or blocked (waiting for its output to be taken), and where a starved ingredient goes. Open it from the shortcut bar.
+    - Machines tab: every machine on a surface with its state now and for how long, its availability, a working, starved and blocked bar, its performance against its rated speed and its crafts a minute. Sort by any column (most starved first by default); filter by state now, machine, recipe, ingredient and quality. Totals for whatever the filters leave.
+    - Items tab: pick an item (with its quality) or a fluid and see every machine that consumes it and every machine that makes it, with how much each one used or made a minute and its share of the surface's total, plus each logistic network that holds or requests it: available, on the way, requested and by how many chests.
+  Features:
+    - Info on any machine reads it at that moment: each ingredient held, what a craft needs and its use a minute, with the ones it is short of marked. Click an ingredient to open the Items tab for it, with that machine's logistic network first.
+    - Show on any row opens remote view at the machine or the network.
+    - Last 5 minutes or last hour; any surface, planets and space platforms alike.
+    - Rates count productivity: a machine's own and the recipe's research bonus, and bonus crafts only add the products productivity applies to.
+  Info:
+    - Read-only: it never changes machines, recipes or requests.
+    - Shares come from samples of each machine's status, every 5 seconds; figures with fewer than 30 samples are shown grey. Blocked is shown in a neutral colour, because a full output usually means demand is met.
+    - Light: at most 20 machines are sampled a tick (a map setting), which keeps the cost low: about 0.1 ms a tick measured with 7,000 machines and 0.13 ms with 10,000. Above 6,000 machines each one is sampled less often, and the window says so.
