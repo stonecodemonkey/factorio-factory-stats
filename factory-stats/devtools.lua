@@ -73,7 +73,12 @@ local function single_runs(player)
       repeat until views.step_items(db, job, now, collect.recipe_io)
       return views.finish_items(job)
     end)
-    local nets = runs("  Logistics read, " .. name, function() return gui.read_logistics(player.force, surface, item, nil) end)
+    local nets = runs("  Logistics read, " .. name .. ", chests found again", function() return gui.read_logistics(player.force, surface, item, nil) end)
+    local cache = {}
+    gui.read_logistics(player.force, surface, item, nil, cache, now)
+    runs("  Logistics read, " .. name .. ", " .. #cache.chests .. " requesting chests cached (each 5 s refresh)", function()
+      return gui.read_logistics(player.force, surface, item, nil, cache, now)
+    end)
     local requesters = 0
     for _, net in pairs(player.force.logistic_networks[player.surface.name] or {}) do requesters = requesters + #net.requesters end
     put({ "", "    ", tostring(nets and #nets or 0), " networks listed; ", tostring(requesters), " requester points on the surface" }, true)

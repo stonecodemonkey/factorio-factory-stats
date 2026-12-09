@@ -7,6 +7,14 @@
 --   [base + 4]  products_finished counted in the bucket (crafts, bonus crafts included)
 -- A slot is reused when its bucket is an hour old, so the array never grows.
 --
+-- After the buckets, the hour's running totals (VERSION 3, Dec 9, 2026):
+--   [49] the packed counts of all twelve slots   [50] their ticks   [51] their crafts
+--   [52] the newest bucket written (-1 for none)
+-- Moving to a new bucket empties every slot it skips or reuses and takes it off the totals, so
+-- the twelve slots always hold buckets newest - 11 to newest, and an hour's window whose
+-- newest bucket is the current one is the totals, read in one go. In the user's save (Dec 9,
+-- 2026) adding up the twelve buckets was most of a 3 µs per machine refresh.
+--
 -- A window of N minutes is the current, partial bucket and enough whole ones before it to
 -- cover N minutes, as in Railnet Health's ring: "the last 5 minutes" covers 5 to 10.
 --
@@ -18,13 +26,15 @@
 -- 60 samples at one per 5 s.
 local M = {}
 
-M.VERSION = 2   -- the packing; collect.lua converts older rings
+M.VERSION = 3   -- the format; collect.lua converts older rings (upgrade_v1, upgrade_sums)
 
 M.BUCKET = 5 * 3600
 M.SLOTS = 12
 M.FIELDS = 4
 M.STATES = 5
 M.MAX_COUNT = 85
+M.SIZE = 52
+local SUM, SPAN, CRAFTS, NEWEST = 49, 50, 51, 52
 M.BITS = 1024
 
 local floor, min, max = math.floor, math.min, math.max
@@ -35,18 +45,39 @@ M.SHIFT = SHIFT
 
 function M.new()
   local h = {}
-  for i = 1, M.SLOTS * M.FIELDS do h[i] = 0 end
+  for i = 1, M.SIZE do h[i] = 0 end
   for s = 0, M.SLOTS - 1 do h[s * M.FIELDS + 1] = -1 end
+  h[NEWEST] = -1
   return h
 end
 
--- The base index of the bucket for tick, emptied first if it held an older bucket.
+-- Empties the slot for bucket b, taking its old contents off the totals.
+local function take(h, b)
+  local base = (b % M.SLOTS) * M.FIELDS
+  if h[base + 1] ~= b then
+    h[SUM] = h[SUM] - h[base + 2]
+    h[SPAN] = h[SPAN] - h[base + 3]
+    h[CRAFTS] = h[CRAFTS] - h[base + 4]
+    h[base + 1], h[base + 2], h[base + 3], h[base + 4] = b, 0, 0, 0
+  end
+end
+
+-- The base index of the bucket for tick, or nil for a tick older than the slots hold. Moving
+-- on to a newer bucket empties the slots of every bucket from the last one written up to it.
 local function slot(h, tick)
   local n = floor(tick / M.BUCKET)
-  local base = (n % M.SLOTS) * M.FIELDS
-  if h[base + 1] ~= n then
-    h[base + 1], h[base + 2], h[base + 3], h[base + 4] = n, 0, 0, 0
+  local newest = h[NEWEST]
+  if n > newest then
+    if n - newest >= M.SLOTS then
+      for b = n - M.SLOTS + 1, n do take(h, b) end
+      h[SUM], h[SPAN], h[CRAFTS] = 0, 0, 0
+    else
+      for b = newest + 1, n do take(h, b) end
+    end
+    h[NEWEST] = n
   end
+  local base = (n % M.SLOTS) * M.FIELDS
+  if h[base + 1] ~= n then return nil end
   return base
 end
 
@@ -85,16 +116,36 @@ end
 -- bucket isn't counted again (it can't happen at one sample per machine per 5 s).
 function M.add_sample(h, tick, state, span)
   local base = slot(h, tick)
+  if not base then return end
   local packed = h[base + 2]
   if M.count(packed, state) < M.MAX_COUNT then
     h[base + 2] = packed + SHIFT[state]
     h[base + 3] = h[base + 3] + span
+    h[SUM] = h[SUM] + SHIFT[state]
+    h[SPAN] = h[SPAN] + span
   end
 end
 
 function M.add_crafts(h, tick, n)
   local base = slot(h, tick)
+  if not base then return end
   h[base + 4] = h[base + 4] + n
+  h[CRAFTS] = h[CRAFTS] + n
+end
+
+-- A ring of 48 numbers (VERSION 1 or 2, after upgrade_v1) given its totals: slots older than
+-- the newest bucket's hour are emptied first.
+function M.upgrade_sums(h)
+  local newest = -1
+  for base = 0, M.SLOTS * M.FIELDS - 1, M.FIELDS do newest = max(newest, h[base + 1]) end
+  local sum, span, crafts = 0, 0, 0
+  for base = 0, M.SLOTS * M.FIELDS - 1, M.FIELDS do
+    if h[base + 1] < 0 or h[base + 1] <= newest - M.SLOTS then
+      h[base + 1], h[base + 2], h[base + 3], h[base + 4] = -1, 0, 0, 0
+    end
+    sum, span, crafts = sum + h[base + 2], span + h[base + 3], crafts + h[base + 4]
+  end
+  h[SUM], h[SPAN], h[CRAFTS], h[NEWEST] = sum, span, crafts, newest
 end
 
 function M.buckets(minutes)
@@ -117,15 +168,23 @@ function M.plan(now, minutes)
     p[#p + 1] = ((n - k) % M.SLOTS) * M.FIELDS
   end
   p.full = (M.buckets(minutes) - 1) * M.BUCKET + now % M.BUCKET + 1
+  p.all = M.buckets(minutes) == M.SLOTS
   plans.key, plans.plan = key, p
   return p
 end
 
--- The window's packed counts (add up without carrying, see above), span and crafts.
+-- The window's packed counts (add up without carrying, see above), span and crafts. An hour
+-- whose newest bucket is the current one is the running totals; anything else adds up its
+-- buckets.
 function M.window_packed(h, now, minutes)
-  local span, crafts, packed = 0, 0, 0
-  if not h then return packed, span, crafts end
+  if not h then return 0, 0, 0 end
   local p = M.plan(now, minutes)
+  if p.all and h[NEWEST] == p[1] then return h[SUM], h[SPAN], h[CRAFTS] end
+  return M.window_loop(h, p)
+end
+
+function M.window_loop(h, p)
+  local span, crafts, packed = 0, 0, 0
   for i = 1, #p, 2 do
     local base = p[i + 1]
     if h[base + 1] == p[i] then

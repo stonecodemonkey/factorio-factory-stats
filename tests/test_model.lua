@@ -23,7 +23,7 @@ local W, S, B, D, O = model.WORKING, model.STARVED, model.BLOCKED, model.DOWN, m
 ---------------------------------------------------------------------------
 do
   local h = ring.new()
-  eq("ring: 48 numbers", #h, 48)
+  eq("ring: 52 numbers", #h, ring.SIZE)
   for _ = 1, 60 do ring.add_sample(h, 100, W, 300) end
   for _ = 1, 3 do ring.add_sample(h, 100, O, 300) end
   local c, span = ring.window(h, 100, 5)
@@ -56,6 +56,51 @@ do
   for b = 0, 11 do for s = 1, 5 do for _ = 1, ring.MAX_COUNT do ring.add_sample(f, b * ring.BUCKET, s, 1) end end end
   c = ring.window(f, 11 * ring.BUCKET, 60)
   eq("ring: 12 full buckets, no carry", table.concat(c, "/"), "1020/1020/1020/1020/1020")
+  -- The running totals against the twelve buckets added up and against a log of every
+  -- sample: samples every 300 ticks with gaps (a machine not sampled for a while), checked at
+  -- many points, including just after a gap and in a new bucket before its first sample.
+  local seed = 7
+  local function rnd(n) seed = (seed * 16807) % 2147483647 return seed % n end
+  local r = ring.new()
+  local log = {}
+  local tick = 50 * ring.BUCKET
+  local agree_loop, agree_log, fast, checks = true, true, 0, 0
+  for step = 1, 4000 do
+    local gap = rnd(40) == 0 and rnd(2 * 3600 * 60) or 300
+    tick = tick + gap
+    local s = rnd(5) + 1
+    ring.add_sample(r, tick, s, 300)
+    if rnd(10) == 0 then ring.add_crafts(r, tick, 3) end
+    log[#log + 1] = { tick, s }
+    if step % 7 == 0 then
+      local now = tick + rnd(600)
+      checks = checks + 1
+      local p = ring.plan(now, 60)
+      local packed = ring.window_packed(r, now, 60)
+      if r[52] == p[1] then fast = fast + 1 end
+      local loop = ring.window_loop(r, p)
+      if packed ~= loop then agree_loop = false end
+      local want = { 0, 0, 0, 0, 0 }
+      local n = math.floor(now / ring.BUCKET)
+      for i = #log, 1, -1 do
+        local b = math.floor(log[i][1] / ring.BUCKET)
+        if b <= n - 12 then break end
+        if b <= n then want[log[i][2]] = want[log[i][2]] + 1 end
+      end
+      local got = { ring.unpack5(packed) }
+      for k = 1, 5 do if got[k] ~= want[k] then agree_log = false end end
+    end
+  end
+  check("ring: running totals = the buckets added up", agree_loop)
+  check("ring: running totals = every sample logged", agree_log)
+  check("ring: most hour windows read the totals (" .. fast .. " of " .. checks .. ")", fast > checks / 2)
+  local old = ring.new()
+  for i = 49, 52 do old[i] = nil end
+  old[17], old[18], old[19] = 100, 5 + 3 * 1024, 600   -- bucket 100 lives in slot 100 % 12 = 4
+  old[33], old[34], old[35] = 80, 9, 300               -- 20 buckets older: empty after the upgrade
+  ring.upgrade_sums(old)
+  c = ring.window(old, 100 * ring.BUCKET, 60)
+  eq("ring: totals added to an old ring", table.concat(c, "/") .. " " .. old[52] .. " " .. old[50], "5/3/0/0/0 100 600")
   -- A ring in the first format (7 bits a state) converts in place.
   local v1 = ring.new()
   v1[1], v1[2] = 0, 60 + 2 * 128 + 3 * 128 ^ 4
@@ -299,7 +344,7 @@ do
   local units, count, totals, steps = run({ surface = 1, minutes = 60, sort = "starved", descending = true })
   eq("views: surface filter", count, 600)
   eq("views: 50 rows shown", #units, views.MAX_ROWS)
-  eq("views: worked out in steps of " .. views.STEP, steps, math.ceil(700 / views.STEP))
+  eq("views: only the surface's 600 walked, in steps of " .. views.STEP, steps, math.ceil(600 / views.STEP))
   local m1 = db.machines[units[1]]
   near("views: most starved first", model.figures(m1, now, 60).starved, 0.9, 1e-9)
   local few_last = true
@@ -324,6 +369,19 @@ do
   eq("views: quality filter, normal", normal_q, 600)
   local _, rare_q = run({ surface = 1, minutes = 60, quality = "rare", sort = "starved", descending = true })
   eq("views: quality filter, rare", rare_q, 0)
+  -- Per-surface lists: kept on removal, and rebuilt for a db from before they existed.
+  local s1 = model.surface_list(db, 1)
+  eq("surface lists: 600 on surface 1", #s1, 600)
+  model.remove(db, 5)
+  model.remove(db, 650)
+  local ok = #model.surface_list(db, 1) == 599 and #model.surface_list(db, 2) == 99
+  for i, u in ipairs(model.surface_list(db, 1)) do if db.by_surface[1].pos[u] ~= i or u == 5 then ok = false end end
+  check("surface lists: removal swaps the last in", ok)
+  local saved = db.by_surface
+  db.by_surface = nil
+  model.ensure_surface_lists(db)
+  eq("surface lists: rebuilt from the main list", #model.surface_list(db, 1) .. "/" .. #model.surface_list(db, 2), "599/99")
+  db.by_surface = saved
   -- The best-rows buffer gives what a full sort of every machine would, for every key.
   for _, sort in ipairs(views.KEYS) do
     for _, desc in ipairs({ true, false }) do
@@ -331,7 +389,7 @@ do
       local all = {}
       for u = 1, 700 do
         local m = db.machines[u]
-        if m.surface == 1 then
+        if m and m.surface == 1 then
           local f = model.figures(m, now, 60)
           local k
           if sort == "machine" then k = m.name elseif sort == "recipe" then k = m.recipe or ""

@@ -233,10 +233,18 @@ function M.on_tick(ev)
     return
   end
   if db.ring_version ~= ring.VERSION then
-    -- Rings from before Dec 9, 2026 packed 7 bits a state: converted once, in one tick.
-    for _, m in pairs(db.machines) do if m.h then ring.upgrade_v1(m.h) end end
+    -- Older rings, converted once, in one tick: version 1 packed 7 bits a state (before
+    -- Dec 9, 2026); versions 1 and 2 had no running totals.
+    local from = db.ring_version or 1
+    for _, m in pairs(db.machines) do
+      if m.h then
+        if from < 2 then ring.upgrade_v1(m.h) end
+        if from < 3 then ring.upgrade_sums(m.h) end
+      end
+    end
     db.ring_version = ring.VERSION
   end
+  if not db.by_surface then model.ensure_surface_lists(db) end
   if db.scan[1] then scan_step(db) end
   local tick = ev.tick
   local st = states()

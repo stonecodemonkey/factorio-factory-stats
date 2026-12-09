@@ -3,6 +3,9 @@
 --
 -- db = {
 --   machines = { [unit] = machine },  list = { unit, ... },  pos = { [unit] = index in list },
+--   by_surface = { [surface index] = { list = { unit, ... }, pos = { [unit] = index } } }: the
+--     window's jobs walk only the surface's machines (in the user's save, Dec 9, 2026, a job on
+--     a surface of 2,653 machines walked all 7,095),
 --   round = the sampling round (see due_samples),  credit, crafts_credit, crafts_next,  seed,
 -- }
 -- machine = {
@@ -47,7 +50,7 @@ end
 
 function M.new(tick)
   return {
-    machines = {}, list = {}, pos = {},
+    machines = {}, list = {}, pos = {}, by_surface = {},
     round = nil, credit = 0,
     crafts_credit = 0, crafts_next = 1,
     seed = 20261208,   -- Park-Miller: any value from 1 to 2^31 - 2
@@ -69,19 +72,57 @@ function M.add(db, rec, tick)
   local list = db.list
   list[#list + 1] = unit
   db.pos[unit] = #list
+  local s = db.by_surface[rec.surface or 0]
+  if not s then
+    s = { list = {}, pos = {} }
+    db.by_surface[rec.surface or 0] = s
+  end
+  s.list[#s.list + 1] = unit
+  s.pos[unit] = #s.list
   return true
+end
+
+-- The units on one surface (a list never to be changed by the caller).
+local EMPTY = {}
+function M.surface_list(db, surface)
+  local s = db.by_surface and db.by_surface[surface]
+  return s and s.list or EMPTY
+end
+
+-- Builds the per-surface lists for a db from before they existed.
+function M.ensure_surface_lists(db)
+  if db.by_surface then return false end
+  db.by_surface = {}
+  for _, unit in ipairs(db.list) do
+    local m = db.machines[unit]
+    local s = db.by_surface[m.surface or 0]
+    if not s then
+      s = { list = {}, pos = {} }
+      db.by_surface[m.surface or 0] = s
+    end
+    s.list[#s.list + 1] = unit
+    s.pos[unit] = #s.list
+  end
+  return true
+end
+
+local function swap_remove(list, pos, unit)
+  local i = pos[unit]
+  if not i then return end
+  local last = list[#list]
+  list[i] = last
+  pos[last] = i
+  list[#list] = nil
+  pos[unit] = nil
 end
 
 -- Removes a machine: the last one in the list takes its place.
 function M.remove(db, unit)
-  local i = db.pos[unit]
-  if not i then return false end
-  local list = db.list
-  local last = list[#list]
-  list[i] = last
-  db.pos[last] = i
-  list[#list] = nil
-  db.pos[unit] = nil
+  if not db.pos[unit] then return false end
+  swap_remove(db.list, db.pos, unit)
+  local m = db.machines[unit]
+  local s = m and db.by_surface and db.by_surface[m.surface or 0]
+  if s then swap_remove(s.list, s.pos, unit) end
   db.machines[unit] = nil
   return true
 end

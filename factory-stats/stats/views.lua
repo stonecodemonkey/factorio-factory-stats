@@ -119,7 +119,7 @@ end
 -- ingredient filter. Returns true when the job is done.
 function M.step(db, job, now, uses)
   local o = job.opts
-  local list, machines = db.list, db.machines
+  local list, machines = model.surface_list(db, o.surface), db.machines
   local surface, kind, now_state, recipe, ingredient, quality = o.surface, o.kind, o.now_state, o.recipe, o.ingredient, o.quality
   local minutes, sort, desc = o.minutes, o.sort, o.descending
   local t, top = job.totals, job.top
@@ -207,7 +207,7 @@ function M.step_items(db, job, now, io)
   local fluid = item.type == "fluid"
   local want_quality = item.quality or "normal"
   local surface, minutes = o.surface, o.minutes
-  local list, machines = db.list, db.machines
+  local list, machines = model.surface_list(db, surface), db.machines
   local last = math.min(#list, job.i + M.STEP - 1)
   for i = job.i, last do
     local unit = list[i]

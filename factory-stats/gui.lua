@@ -355,7 +355,34 @@ local function same_quality(q, want)
   return q == nil or (type(q) == "string" and q or q.name) == want
 end
 
-function M.read_logistics(force, surface_index, item, from)
+-- cache (optional, kept in the player's window state, so in storage): the chests that request
+-- the item, found again every CHEST_REFRESH ticks or for another item; between, a read
+-- touches only them. In the user's save (Dec 9, 2026) reading all 2,069 requester points on
+-- the surface cost 5 ms every refresh.
+local CHEST_REFRESH = 3600
+
+local function find_chests(nets, name, quality)
+  local chests = {}
+  for _, net in pairs(nets) do
+    local id = net.network_id
+    for _, e in pairs(net.requesters) do
+      if e.type == "logistic-container" then
+        local point = e.get_logistic_point(defines.logistic_member_index.logistic_container)
+        if point and (point.mode == defines.logistic_mode.requester or point.mode == defines.logistic_mode.buffer) then
+          for _, f in pairs(point.filters or {}) do
+            if f.name == name and same_quality(f.quality, quality) and (f.count or 0) > 0 then
+              chests[#chests + 1] = { e = e, net = id }
+              break
+            end
+          end
+        end
+      end
+    end
+  end
+  return chests
+end
+
+function M.read_logistics(force, surface_index, item, from, cache, tick)
   if not (item and item.type == "item") then return nil end
   local surface = game.surfaces[surface_index]
   if not surface then return {} end
@@ -367,32 +394,47 @@ function M.read_logistics(force, surface_index, item, from)
     local net = surface.find_logistic_network_by_position(m.e.position, m.e.force)
     first_id = net and net.network_id
   end
-  local out = {}
   local nets = force.logistic_networks[surface.name] or {}
+  local key = surface_index .. "|" .. item.name .. "|" .. quality
+  local chests
+  if cache and cache.key == key and tick and tick < (cache.until_tick or 0) then
+    chests = cache.chests
+  else
+    chests = find_chests(nets, item.name, quality)
+    if cache then
+      cache.key, cache.until_tick, cache.chests = key, (tick or 0) + CHEST_REFRESH, chests
+    end
+  end
+  local by_id, out = {}, {}
   for _, net in pairs(nets) do
     local row = { id = net.network_id, available = net.get_item_count(want), flight = 0, requested = 0, chests = 0 }
-    for _, e in pairs(net.requesters) do
-      if e.type == "logistic-container" then
-        local point = e.get_logistic_point(defines.logistic_member_index.logistic_container)
-        if point and (point.mode == defines.logistic_mode.requester or point.mode == defines.logistic_mode.buffer) then
-          local asked = 0
-          for _, f in pairs(point.filters or {}) do
-            if f.name == item.name and same_quality(f.quality, quality) and (f.count or 0) > 0 then asked = asked + f.count end
-          end
-          if asked > 0 then
-            row.requested = row.requested + asked
-            row.chests = row.chests + 1
-          end
-          for _, d in pairs(point.targeted_items_deliver or {}) do
-            if d.name == item.name and same_quality(d.quality, quality) then row.flight = row.flight + d.count end
-          end
-        end
-      end
-    end
     local cell = net.cells[1]
     local owner = cell and cell.owner
     if owner and owner.valid then row.x, row.y = owner.position.x, owner.position.y end
     row.mine = row.id == first_id
+    by_id[row.id] = row
+  end
+  for _, c in ipairs(chests) do
+    local e = c.e
+    local row = e.valid and by_id[c.net]
+    if row then
+      local point = e.get_logistic_point(defines.logistic_member_index.logistic_container)
+      if point then
+        local asked = 0
+        for _, f in pairs(point.filters or {}) do
+          if f.name == item.name and same_quality(f.quality, quality) and (f.count or 0) > 0 then asked = asked + f.count end
+        end
+        if asked > 0 then
+          row.requested = row.requested + asked
+          row.chests = row.chests + 1
+        end
+        for _, d in pairs(point.targeted_items_deliver or {}) do
+          if d.name == item.name and same_quality(d.quality, quality) then row.flight = row.flight + d.count end
+        end
+      end
+    end
+  end
+  for _, row in pairs(by_id) do
     if row.available > 0 or row.requested > 0 or row.flight > 0 or row.mine then out[#out + 1] = row end
   end
   table.sort(out, function(a, b)
@@ -934,7 +976,8 @@ function M.on_tick(e)
             local used, made = views.finish_items(st.job)
             st.items_result = { used = used, made = made, now = st.job.now, key = M.items_key(st) }
             st.job = nil
-            st.logistics = M.read_logistics(player.force, st.surface, st.item, st.from)
+            st.logi_cache = st.logi_cache or {}
+            st.logistics = M.read_logistics(player.force, st.surface, st.item, st.from, st.logi_cache, game.tick)
             M.render(player)
           end
         elseif views.step(db, st.job, st.job.now, uses) then
