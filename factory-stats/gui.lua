@@ -98,6 +98,7 @@ end
 local function start_job(player, tick)
   local st = state(player)
   st.next_refresh = tick + REFRESH
+  st.pending = nil
   if st.tab == "items" then
     if not st.item then
       st.job = nil
@@ -1016,16 +1017,28 @@ function M.on_tick(e)
             local used, made = views.finish_items(st.job)
             st.items_result = { used = used, made = made, now = st.job.now, key = M.items_key(st) }
             st.job = nil
-            st.logi_cache = st.logi_cache or {}
-            st.logistics = M.read_logistics(player.force, st.surface, st.item, st.from, st.logi_cache, game.tick)
-            M.render(player)
+            st.pending = "logistics"
           end
         elseif views.step(db, st.job, st.job.now, uses) then
           local units, count, totals = views.finish(st.job)
           st.result = { units = units, count = count, totals = totals, now = st.job.now, key = M.key(st) }
           st.job = nil
-          M.render(player)
+          st.pending = "render"
         end
+      end
+    elseif st.pending then
+      -- After a job, the logistics read and the redraw each get a tick of their own, so no
+      -- tick does more than one of them (window target: no tick over 1 ms, decided Dec 9, 2026).
+      local player = game.get_player(index)
+      if not (player and player.valid and player.gui.screen[WINDOW]) then
+        st.pending = nil
+      elseif st.pending == "logistics" then
+        st.logi_cache = st.logi_cache or {}
+        st.logistics = M.read_logistics(player.force, st.surface, st.item, st.from, st.logi_cache, tick)
+        st.pending = "render"
+      else
+        st.pending = nil
+        M.render(player)
       end
     elseif st.next_refresh and tick >= st.next_refresh then
       local player = game.get_player(index)

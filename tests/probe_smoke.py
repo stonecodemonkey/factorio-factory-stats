@@ -222,7 +222,7 @@ return {
     gui.on_shortcut({ prototype_name = gui.SHORTCUT, player_index = 1 })
     local frame = player.gui.screen.fs_window
     assert(frame and player.toggled, "window not open")
-    step(2)
+    step(4)
     local body = frame.fs_inside.fs_pane.fs_body
     local rows = (#body.fs_table.children / 7) - 1
     out[#out + 1] = "rows " .. rows
@@ -249,12 +249,12 @@ return {
     gui.on_click({ element = show, player_index = 1 })
     local head = find(frame, function(el) return el.tags.fs == "sort" and el.tags.key == "performance" end)[1]
     gui.on_click({ element = head, player_index = 1 })
-    step(2)
+    step(4)
     frame = player.gui.screen.fs_window
     local dd = find(frame, function(el) return el.tags.fs == "now-state" end)[1]
     dd.selected_index = 3
     gui.on_selection({ element = dd, player_index = 1 })
-    step(2)
+    step(4)
     frame = player.gui.screen.fs_window
     out[#out + 1] = "starved now " .. serpent_like(frame.fs_inside.fs_pane.fs_body.fs_totals.caption)
     local ing = find(frame, function(el) return el.tags.fs == "ingredient" end)[1]
@@ -264,7 +264,7 @@ return {
     local dd2 = find(frame, function(el) return el.tags.fs == "now-state" end)[1]
     dd2.selected_index = 1
     gui.on_selection({ element = dd2, player_index = 1 })
-    step(2)
+    step(4)
     frame = player.gui.screen.fs_window
     out[#out + 1] = "petroleum users " .. serpent_like(frame.fs_inside.fs_pane.fs_body.fs_totals.caption)
     -- The Items tab: pick iron plates, then arrive from an ingredient in Info.
@@ -275,7 +275,7 @@ return {
     local pick = find(frame, function(el) return el.tags.fs == "item-pick" and el.tags.kind == "item" end)[1]
     pick.elem_value = { name = "iron-plate", quality = "normal" }
     gui.on_elem_changed({ element = pick, player_index = 1 })
-    step(2)
+    step(4)
     frame = player.gui.screen.fs_window
     local ib = frame.fs_inside.fs_pane.fs_body
     out[#out + 1] = "items " .. serpent_like(ib.fs_totals.caption)
@@ -290,7 +290,7 @@ return {
     local link = find(frame, function(el) return el.tags.fs == "item" end)[1]
     assert(link, "no ingredient link in Info")
     gui.on_click({ element = link, player_index = 1 })
-    step(2)
+    step(4)
     frame = player.gui.screen.fs_window
     logi = find(frame.fs_inside.fs_pane.fs_body.fs_items.fs_logistics_box, function(el) return el.type == "label" end)
     texts = {}
@@ -300,24 +300,24 @@ return {
     pick = find(frame, function(el) return el.tags.fs == "item-pick" and el.tags.kind == "item" end)[1]
     pick.elem_value = { name = "iron-plate", quality = "rare" }
     gui.on_elem_changed({ element = pick, player_index = 1 })
-    step(2)
+    step(4)
     frame = player.gui.screen.fs_window
     out[#out + 1] = "rare used " .. serpent_like(frame.fs_inside.fs_pane.fs_body.fs_items.fs_used_box.fs_head.caption)
     local fp = find(frame, function(el) return el.tags.fs == "item-pick" and el.tags.kind == "fluid" end)[1]
     fp.elem_value = "petroleum-gas"
     gui.on_elem_changed({ element = fp, player_index = 1 })
-    step(2)
+    step(4)
     frame = player.gui.screen.fs_window
     out[#out + 1] = "gas used " .. serpent_like(frame.fs_inside.fs_pane.fs_body.fs_items.fs_used_box.fs_head.caption)
     local back = find(frame, function(el) return el.tags.fs == "tab" and el.tags.tab == "machines" end)[1]
     gui.on_click({ element = back, player_index = 1 })
-    step(2)
+    step(4)
     frame = player.gui.screen.fs_window
     out[#out + 1] = "machines again " .. tostring(frame.fs_inside.fs_pane.fs_body.fs_table ~= nil)
     local qp = find(frame, function(el) return el.tags.fs == "quality" end)[1]
     qp.elem_value = "rare"
     gui.on_elem_changed({ element = qp, player_index = 1 })
-    step(2)
+    step(4)
     frame = player.gui.screen.fs_window
     out[#out + 1] = "rare machines " .. serpent_like(frame.fs_inside.fs_pane.fs_body.fs_totals.caption)
     step(400)

@@ -180,6 +180,8 @@ There are no events for status changes, so the data layer polls. It is built to 
 
 **The sample cap, measured (Dec 9, 2026).** In the user's save (7,095 machines, one sample each every 5 s, about 24 a tick) the data layer cost 0.106 to 0.151 ms a tick from run to run: status samples 0.055 to 0.093 ms, the crafts reads (2 a tick) 0.035 to 0.040 ms, scheduling 0.012 ms. Each game read on its own costs 0.2 to 0.4 µs in a tight loop over 2,000 machines, but a sample costs 2.3 to 3.9 µs in the real tick and a crafts read about 17 to 20 µs: in the tick every machine's data is cold in the CPU cache, and the garbage collector's work is paid by whatever allocates (the crafts read makes a recipe object, a quality object and, until then, a key string). So the cost follows the number of machines touched a tick, and only the cap bounds it. **Decided Dec 9, 2026 (the user's choice): the cap's default is 20 samples a tick.** Up to 6,000 machines each is sampled every 5 s; above that each is sampled less often (7,095 every 5.9 s, 10,000 every 8.3 s), and the Machines tab says so under its totals. An hour then still has 430 to 720 samples a machine (within about ±4 to 5%). Players can raise the cap in the map settings.
 
+**The crafts read and the window's target (decided Dec 9, 2026, the user's choices).** The crafts read stays once a minute for every machine, outside the cap: about 14 µs a read, 0.030 ms a tick in the user's save (data layer 0.097 ms) and 0.038 ms at 10,000 machines (data layer 0.13 ms in the stress factory, accepted). The window's target was 5 ms per refresh; a Machines refresh at 10,000 machines on one surface costs about 13 ms, but as a job of 300 machines a tick (about 0.4 ms each), so the target is now per tick, what a player can feel. After a job, the logistics read and the redraw each get a tick of their own.
+
 **Sampling and aliasing.** A machine sampled at a fixed period could fall in step with a clocked build (a circuit that runs it on a 5-second cycle) and report a share that is far off. Each round therefore visits the machines in a new order, shuffled with the game's deterministic random generator, so samples land at different points in any cycle.
 
 **How many samples are enough.** At one sample every 5 seconds, an hour gives 720 samples per machine; a share is then within about ±4% (95%). Totals over many machines (6.1's filtered totals, 6.2's surface total) have as many samples as their machines together. Figures with fewer than 30 samples are shown greyed, with the count in the tooltip.
@@ -191,7 +193,7 @@ There are no events for status changes, so the data layer polls. It is built to 
 | Work | Target at the stress test (10,000 machines) |
 | --- | --- |
 | Status samples and crafts read, every tick | Under 0.1 ms a tick on average, no tick over 0.5 ms (bounded by the cap of 20 samples a tick, decided Dec 9, 2026) |
-| Window refresh, only while open | Under 5 ms every 5 s; under 10 ms when a click rebuilds a tab |
+| Window, only while open | No tick over 1 ms, and under 0.05 ms a tick on average; under 10 ms when a click rebuilds a tab. Exception: finding the chests that request the Items tab's item, about 3 to 5 ms once a minute |
 
 ## 8. Multiplayer
 

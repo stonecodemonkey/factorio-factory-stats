@@ -200,29 +200,44 @@ function M.item_rates(m, normal, entry)
   return used, made
 end
 
+-- Each recipe key's entry for the item (or false), remembered for the job: a surface has a few
+-- hundred recipe keys, so most machines cost one lookup (the stress factory, Dec 9, 2026: 7 to
+-- 11 ms for 10,000 machines, splitting every key and calling io for each).
+local function entry_for(job, rk, io)
+  local memo = job.memo
+  if not memo then
+    memo = {}
+    job.memo = memo
+  end
+  local entry = memo[rk]
+  if entry == nil then
+    entry = false
+    local item = job.opts.item
+    local name, quality = split(rk)
+    if name and (item.type == "fluid" or quality == (item.quality or "normal")) then
+      entry = io(name)[item.type .. "/" .. item.name] or false
+    end
+    memo[rk] = entry
+  end
+  return entry
+end
+
 function M.step_items(db, job, now, io)
   local o = job.opts
-  local item = o.item
-  local key = item.type .. "/" .. item.name
-  local fluid = item.type == "fluid"
-  local want_quality = item.quality or "normal"
-  local surface, minutes = o.surface, o.minutes
-  local list, machines = model.surface_list(db, surface), db.machines
+  local minutes = o.minutes
+  local list, machines = model.surface_list(db, o.surface), db.machines
   local last = math.min(#list, job.i + M.STEP - 1)
   for i = job.i, last do
     local unit = list[i]
     local m = machines[unit]
-    local rk = m and m.surface == surface and m.recipe
+    local rk = m and m.recipe
     if rk then
-      local name, quality = split(rk)
-      if fluid or quality == want_quality then
-        local entry = io(name)[key]
-        if entry then
-          local c1, c2, c3, c4, c5, per_min = quick(m, now, minutes)
-          local used, made = M.item_rates(m, per_min, entry)
-          if used then add_to(job.used, unit, used, c1, c2, c3, c4, c5) end
-          if made then add_to(job.made, unit, made, c1, c2, c3, c4, c5) end
-        end
+      local entry = entry_for(job, rk, io)
+      if entry then
+        local c1, c2, c3, c4, c5, per_min = quick(m, now, minutes)
+        local used, made = M.item_rates(m, per_min, entry)
+        if used then add_to(job.used, unit, used, c1, c2, c3, c4, c5) end
+        if made then add_to(job.made, unit, made, c1, c2, c3, c4, c5) end
       end
     end
   end
