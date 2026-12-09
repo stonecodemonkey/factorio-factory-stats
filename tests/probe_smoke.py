@@ -254,7 +254,7 @@ return {
     gui.on_click({ element = tab, player_index = 1 })
     frame = player.gui.screen.fs_window
     out[#out + 1] = "items empty " .. serpent_like(frame.fs_inside.fs_pane.fs_body.fs_totals.caption)
-    local pick = find(frame, function(el) return el.tags.fs == "item-pick" end)[1]
+    local pick = find(frame, function(el) return el.tags.fs == "item-pick" and el.tags.kind == "item" end)[1]
     pick.elem_value = { name = "iron-plate", quality = "normal" }
     gui.on_elem_changed({ element = pick, player_index = 1 })
     step(2)
@@ -278,11 +278,30 @@ return {
     texts = {}
     for _, l in ipairs(logi) do texts[#texts + 1] = serpent_like(l.caption) end
     out[#out + 1] = "from info " .. table.concat(texts, " ")
+    -- A rare-quality pick finds nothing (every fake machine runs at normal).
+    pick = find(frame, function(el) return el.tags.fs == "item-pick" and el.tags.kind == "item" end)[1]
+    pick.elem_value = { name = "iron-plate", quality = "rare" }
+    gui.on_elem_changed({ element = pick, player_index = 1 })
+    step(2)
+    frame = player.gui.screen.fs_window
+    out[#out + 1] = "rare used " .. serpent_like(frame.fs_inside.fs_pane.fs_body.fs_items.fs_used_box.fs_head.caption)
+    local fp = find(frame, function(el) return el.tags.fs == "item-pick" and el.tags.kind == "fluid" end)[1]
+    fp.elem_value = "petroleum-gas"
+    gui.on_elem_changed({ element = fp, player_index = 1 })
+    step(2)
+    frame = player.gui.screen.fs_window
+    out[#out + 1] = "gas used " .. serpent_like(frame.fs_inside.fs_pane.fs_body.fs_items.fs_used_box.fs_head.caption)
     local back = find(frame, function(el) return el.tags.fs == "tab" and el.tags.tab == "machines" end)[1]
     gui.on_click({ element = back, player_index = 1 })
     step(2)
     frame = player.gui.screen.fs_window
     out[#out + 1] = "machines again " .. tostring(frame.fs_inside.fs_pane.fs_body.fs_table ~= nil)
+    local qp = find(frame, function(el) return el.tags.fs == "quality" end)[1]
+    qp.elem_value = "rare"
+    gui.on_elem_changed({ element = qp, player_index = 1 })
+    step(2)
+    frame = player.gui.screen.fs_window
+    out[#out + 1] = "rare machines " .. serpent_like(frame.fs_inside.fs_pane.fs_body.fs_totals.caption)
     step(400)
     gui.on_closed({ element = frame, player_index = 1 })
     assert(not player.gui.screen.fs_window and not player.toggled, "window not closed")
@@ -315,7 +334,7 @@ def main():
             sys.exit(f"FAIL: data layer report lacks {must!r}")
     gui_text = fake.run_gui()
     print(gui_text)
-    for must in ("rows 5", "info {fs.info-is-short}", "fs.info-short-of", "starved now {fs.totals,3,", "petroleum users {fs.totals,1,", "items empty {fs.items-pick}", "items {fs.items-summary,", "used rows 3", "{fs.logi-id,7} 500 40 200 1", "{fs.logi-this-machine,7}", "machines again true", "closed"):
+    for must in ("rows 5", "info {fs.info-is-short}", "fs.info-short-of", "starved now {fs.totals,3,", "petroleum users {fs.totals,1,", "items empty {fs.items-pick}", "items {fs.items-summary,", "used rows 3", "{fs.logi-id,7} 500 40 200 1", "{fs.logi-this-machine,7}", "machines again true", "rare used {fs.items-used-head,0,", "gas used {fs.items-used-head,1,", "rare machines {fs.none}", "closed"):
         if must not in gui_text:
             sys.exit(f"FAIL: window run lacks {must!r}")
     print("OK: the probe ran to its report, the data layer ran for 20 minutes, and the window worked")

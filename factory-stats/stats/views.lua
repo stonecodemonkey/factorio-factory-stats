@@ -9,6 +9,7 @@
 --   kind,                     nil, or only this machine name
 --   recipe,                   nil, or only machines with this recipe (name, any quality)
 --   ingredient,               nil, or only machines whose recipe uses this item or fluid
+--   quality,                  nil, or only machines whose recipe runs at this quality
 --   sort, descending,         a key of KEYS
 -- }
 local model = require("stats/model")
@@ -55,6 +56,7 @@ function M.step(db, job, now, uses)
       and (not o.kind or m.name == o.kind)
       and (not o.now_state or m.state == o.now_state)
       and (not o.recipe or recipe_name(m.recipe) == o.recipe)
+      and (not o.quality or (m.recipe and m.recipe:match("@(.*)$") == o.quality))
       and (not o.ingredient or (m.recipe and uses(recipe_name(m.recipe), o.ingredient))) then
       local f = model.figures(m, now, o.minutes)
       local t = job.totals

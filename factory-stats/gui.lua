@@ -107,7 +107,8 @@ local function start_job(player, tick)
   else
     st.job = views.new_job({
       surface = st.surface, minutes = st.minutes, now_state = st.now_state, kind = st.kind,
-      recipe = st.recipe, ingredient = st.ingredient and st.ingredient.name, sort = st.sort, descending = st.desc,
+      recipe = st.recipe, ingredient = st.ingredient and st.ingredient.name, quality = st.quality,
+      sort = st.sort, descending = st.desc,
     })
   end
   st.job.now = tick
@@ -631,9 +632,16 @@ local function toolbar(player, parent)
     tooltip = { "fs.window-tooltip" }, tags = { fs = "minutes" } })
 
   if st.tab == "items" then
+    -- Two pickers: the signal picker can't choose a quality (found in game, Dec 9, 2026), so
+    -- items use item-with-quality and fluids, which have none, their own.
     label(bar, { "fs.items-item" })
-    local pick = bar.add({ type = "choose-elem-button", elem_type = "signal", tooltip = { "fs.items-item-tooltip" }, tags = { fs = "item-pick" } })
-    if st.item then pick.elem_value = { type = st.item.type, name = st.item.name, quality = st.item.quality } end
+    local pick = bar.add({ type = "choose-elem-button", elem_type = "item-with-quality", tooltip = { "fs.items-item-tooltip" },
+      tags = { fs = "item-pick", kind = "item" } })
+    if st.item and st.item.type == "item" then pick.elem_value = { name = st.item.name, quality = st.item.quality or "normal" } end
+    label(bar, { "fs.items-fluid" })
+    local fpick = bar.add({ type = "choose-elem-button", elem_type = "fluid", tooltip = { "fs.items-fluid-tooltip" },
+      tags = { fs = "item-pick", kind = "fluid" } })
+    if st.item and st.item.type == "fluid" then fpick.elem_value = st.item.name end
     return
   end
   label(bar, { "fs.filter" })
@@ -648,7 +656,9 @@ local function toolbar(player, parent)
   rec.elem_value = st.recipe
   local ing = bar.add({ type = "choose-elem-button", elem_type = "signal", tooltip = { "fs.ingredient-tooltip" }, tags = { fs = "ingredient" } })
   ing.elem_value = st.ingredient
-  if st.kind or st.recipe or st.ingredient or st.now_state then
+  local q = bar.add({ type = "choose-elem-button", elem_type = "quality", tooltip = { "fs.quality-tooltip" }, tags = { fs = "quality" } })
+  q.elem_value = st.quality
+  if st.kind or st.recipe or st.ingredient or st.now_state or st.quality then
     bar.add({ type = "button", caption = { "fs.clear-filters" }, tags = { fs = "clear" } })
   end
 end
@@ -724,7 +734,7 @@ end
 -- What the shown result was worked out for; a filter change makes a new one.
 function M.key(st)
   return table.concat({ st.surface, st.minutes, tostring(st.now_state), tostring(st.kind), tostring(st.recipe),
-    tostring(st.ingredient and st.ingredient.name), st.sort, tostring(st.desc) }, "|")
+    tostring(st.ingredient and st.ingredient.name), tostring(st.quality), st.sort, tostring(st.desc) }, "|")
 end
 
 function M.close(player)
@@ -820,7 +830,7 @@ function M.on_click(e)
     -- built again with the new header arrows (render_table sees the sort changed).
     start_job(player, game.tick)
   elseif action == "clear" then
-    st.kind, st.recipe, st.ingredient, st.now_state = nil, nil, nil, nil
+    st.kind, st.recipe, st.ingredient, st.now_state, st.quality = nil, nil, nil, nil, nil
     st.result = nil
     rebuild(player)
   else
@@ -866,13 +876,15 @@ function M.on_elem_changed(e)
       v = nil
     end
     st.ingredient = v and { type = v.type or "item", name = v.name } or nil
+  elseif what == "quality" then
+    st.quality = v
   elseif what == "item-pick" then
-    if v and v.type ~= nil and v.type ~= "item" and v.type ~= "fluid" then
-      el.elem_value = nil
-      v = nil
+    -- item-with-quality gives { name, quality }; fluid gives a name. Picking one clears the other.
+    if el.tags.kind == "fluid" then
+      st.item = v and { type = "fluid", name = v } or nil
+    else
+      st.item = v and { type = "item", name = v.name, quality = v.quality or "normal" } or nil
     end
-    local quality = v and (v.type or "item") == "item" and (v.quality or "normal") or nil
-    st.item = v and { type = v.type or "item", name = v.name, quality = quality } or nil
     st.from = nil
     st.items_result = nil
     st.logistics = nil

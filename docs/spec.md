@@ -159,7 +159,7 @@ Matching requester chests to the machines they feed (by following inserters) is 
 
 As built (milestone 3, Dec 9, 2026):
 
-- A **Machines / Items** switch in the toolbar. The Items tab's picker is a signal picker (item or fluid, with quality); clicking an ingredient's name in a machine's Info opens the Items tab for it, with that machine's logistic network first.
+- A **Machines / Items** switch in the toolbar. The Items tab has an item picker with quality (`item-with-quality`) and a fluid picker; the signal picker was dropped because it can't choose a quality (found in game, Dec 9, 2026). The Machines tab gained a quality filter (`quality` picker; empty means any quality). Also, clicking an ingredient's name in a machine's Info opens the Items tab for it, with that machine's logistic network first.
 - The consumers and makers are worked out as a job, 300 machines a tick, like the Machines tab, and refreshed every 5 s; each side shows its first 50 rows.
 - **Used** is the ingredient's amount × normal crafts. **Made** is the product's expected amount (amount, or the mean of `amount_min` and `amount_max`, × `independent_probability` × its slice of `shared_probability`, + `extra_count_fraction`) × every finished craft, less the part `ignored_by_productivity` on the bonus crafts (kovarex: 41 a craft, 40 ignored, so +10% gives 41.1).
 - An item ingredient or product has the recipe's quality; a fluid has none. Products that quality modules make at a higher quality, and 2.1's `quality_change` on a product (no vanilla recipe uses it, 2.1.25 dump), are not followed.

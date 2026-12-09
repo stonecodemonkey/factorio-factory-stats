@@ -309,6 +309,10 @@ do
   local asc = run({ surface = 1, minutes = 60, sort = "starved", descending = false })
   near("views: ascending puts the least starved first", model.figures(db.machines[asc[1]], now, 60).starved, 0, 1e-9)
   near("views: totals' crafts per minute (30 each)", totals.crafts_per_min, 600 * 30, 10)
+  local _, normal_q = run({ surface = 1, minutes = 60, quality = "normal", sort = "starved", descending = true })
+  eq("views: quality filter, normal", normal_q, 600)
+  local _, rare_q = run({ surface = 1, minutes = 60, quality = "rare", sort = "starved", descending = true })
+  eq("views: quality filter, rare", rare_q, 0)
 end
 
 ---------------------------------------------------------------------------
