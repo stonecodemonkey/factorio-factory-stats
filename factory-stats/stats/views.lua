@@ -1,8 +1,14 @@
--- The Machines tab's list (spec section 6.1), worked out as a job a step a tick. Pure Lua: the
--- job is plain data (it lives in storage, so every multiplayer client does the same work), and
--- the GUI passes in what needs the game (the ingredient test).
+-- The window's lists (spec section 6), worked out as jobs a step a tick. Pure Lua: a job is
+-- plain data (it lives in storage, so every multiplayer client does the same work), and the
+-- GUI passes in what needs the game (the ingredient test, the recipes' ingredients and
+-- products).
 --
--- opts = {
+-- A job keeps only the rows it will show (the best MAX_ROWS so far, in order) and counts the
+-- rest, and reads each machine's figures as plain numbers (model.quick): at 10,000 machines,
+-- keeping every row and sorting them all cost about 3.5 µs a machine, 35 ms a refresh
+-- (measured outside the game, Dec 9, 2026).
+--
+-- Machines tab, opts = {
 --   surface,                  surface index
 --   minutes,                  the window
 --   now_state,                nil, or only machines whose last sample was this state (1 to 5)
@@ -22,25 +28,91 @@ M.MAX_ROWS = 50     -- rows shown; the rest are counted
 -- Sort keys. The default is "starved", most first (decided Dec 8, 2026).
 M.KEYS = { "machine", "recipe", "now", "availability", "working", "starved", "blocked", "performance", "crafts" }
 
+local MIN_SAMPLES = model.MIN_SAMPLES
+local quick = model.quick
+
+-- "name@quality" split once per key, outside storage (it only caches a pure function): a
+-- pattern match per machine made new strings every time.
+local names, qualities = {}, {}
+local function split(key)
+  local n = names[key]
+  if n == nil then
+    local name, quality = key:match("^(.-)@(.*)$")
+    names[key], qualities[key] = name or false, quality or false
+    return name, quality
+  end
+  return n or nil, qualities[key] or nil
+end
+
 local function recipe_name(key)
-  return key and key:match("^(.-)@") or nil
+  if not key then return nil end
+  return (split(key))
 end
 M.recipe_name = recipe_name
 
-local function key_of(sort, m, f, now)
+local function recipe_quality(key)
+  if not key then return nil end
+  local _, q = split(key)
+  return q
+end
+
+---------------------------------------------------------------------------
+-- The best rows so far: { unit, key, enough } in order, at most MAX_ROWS. Machines with enough
+-- samples come first, then by key (descending or not), then by unit.
+---------------------------------------------------------------------------
+local function before(e1, k1, u1, e2, k2, u2, desc)
+  if e1 ~= e2 then return e1 > e2 end
+  if k1 ~= k2 then
+    if desc then return k1 > k2 end
+    return k1 < k2
+  end
+  return u1 < u2
+end
+
+local function offer(top, unit, key, enough, desc)
+  local n = #top
+  if n >= M.MAX_ROWS then
+    local w = top[n]
+    if not before(enough, key, unit, w[3], w[2], w[1], desc) then return end
+    top[n] = nil
+    n = n - 1
+  end
+  local i = n
+  while i >= 1 do
+    local r = top[i]
+    if not before(enough, key, unit, r[3], r[2], r[1], desc) then break end
+    top[i + 1] = r
+    i = i - 1
+  end
+  top[i + 1] = { unit, key, enough }
+end
+
+---------------------------------------------------------------------------
+-- Machines tab
+---------------------------------------------------------------------------
+function M.new_job(opts)
+  return {
+    opts = opts, i = 1, top = {}, n = 0,
+    totals = { n = 0, counts = { 0, 0, 0, 0, 0 }, crafts = 0, possible = 0, per_min = 0 },
+  }
+end
+
+-- The sort key from the plain figures; -1 where a figure can't be worked out.
+local function key_of(sort, m, now, c1, c2, c3, c4, c5, per_min, possible)
   if sort == "machine" then return m.name end
   if sort == "recipe" then return m.recipe or "" end
   if sort == "now" then return now - (m.since or now) end
-  if sort == "crafts" then return f.crafts_per_min or -1 end
-  if sort == "availability" then return f.availability or -1 end
-  return f[sort] or -1
-end
-
-function M.new_job(opts)
-  return {
-    opts = opts, i = 1, rows = {},
-    totals = { n = 0, counts = { 0, 0, 0, 0, 0 }, crafts = 0, possible = 0, per_min = 0 },
-  }
+  if sort == "crafts" then return per_min or -1 end
+  if sort == "performance" then return possible and per_min / possible or -1 end
+  local total = c1 + c2 + c3 + c4 + c5
+  if total == 0 then return -1 end
+  local up = total - c4
+  if sort == "availability" then return up / total end
+  if up == 0 then return -1 end
+  if sort == "working" then return c1 / up end
+  if sort == "starved" then return c2 / up end
+  if sort == "blocked" then return c3 / up end
+  return -1
 end
 
 -- One step: up to STEP machines of the list. uses(recipe_name, ingredient) -> bool answers the
@@ -48,26 +120,31 @@ end
 function M.step(db, job, now, uses)
   local o = job.opts
   local list, machines = db.list, db.machines
+  local surface, kind, now_state, recipe, ingredient, quality = o.surface, o.kind, o.now_state, o.recipe, o.ingredient, o.quality
+  local minutes, sort, desc = o.minutes, o.sort, o.descending
+  local t, top = job.totals, job.top
+  local counts = t.counts
   local last = math.min(#list, job.i + M.STEP - 1)
   for i = job.i, last do
     local unit = list[i]
     local m = machines[unit]
-    if m and m.surface == o.surface
-      and (not o.kind or m.name == o.kind)
-      and (not o.now_state or m.state == o.now_state)
-      and (not o.recipe or recipe_name(m.recipe) == o.recipe)
-      and (not o.quality or (m.recipe and m.recipe:match("@(.*)$") == o.quality))
-      and (not o.ingredient or (m.recipe and uses(recipe_name(m.recipe), o.ingredient))) then
-      local f = model.figures(m, now, o.minutes)
-      local t = job.totals
+    if m and m.surface == surface
+      and (not kind or m.name == kind)
+      and (not now_state or m.state == now_state)
+      and (not recipe or recipe_name(m.recipe) == recipe)
+      and (not quality or recipe_quality(m.recipe) == quality)
+      and (not ingredient or (m.recipe and uses(recipe_name(m.recipe), ingredient))) then
+      local c1, c2, c3, c4, c5, per_min, possible = quick(m, now, minutes)
       t.n = t.n + 1
-      for s = 1, 5 do t.counts[s] = t.counts[s] + f.counts[s] end
-      t.per_min = t.per_min + (f.crafts_per_min or 0)
-      if f.possible_per_min then
-        t.crafts = t.crafts + f.crafts_per_min
-        t.possible = t.possible + f.possible_per_min
+      counts[1], counts[2], counts[3], counts[4], counts[5] =
+        counts[1] + c1, counts[2] + c2, counts[3] + c3, counts[4] + c4, counts[5] + c5
+      t.per_min = t.per_min + (per_min or 0)
+      if possible then
+        t.crafts = t.crafts + per_min
+        t.possible = t.possible + possible
       end
-      job.rows[#job.rows + 1] = { unit, key_of(o.sort, m, f, now), f.enough and 1 or 0 }
+      local enough = (c1 + c2 + c3 + c4 + c5) >= MIN_SAMPLES and 1 or 0
+      offer(top, unit, key_of(sort, m, now, c1, c2, c3, c4, c5, per_min, possible), enough, desc)
     end
   end
   job.i = last + 1
@@ -75,20 +152,11 @@ function M.step(db, job, now, uses)
 end
 
 -- The finished list: the first MAX_ROWS units in sort order, the number that matched, and the
--- totals as figures. Machines with enough samples come first; few-sample ones after them.
+-- totals as figures.
 function M.finish(job)
-  local desc = job.opts.descending
-  table.sort(job.rows, function(a, b)
-    if a[3] ~= b[3] then return a[3] > b[3] end
-    if a[2] ~= b[2] then
-      if desc then return a[2] > b[2] end
-      return a[2] < b[2]
-    end
-    return a[1] < b[1]
-  end)
   local units = {}
-  for i = 1, math.min(M.MAX_ROWS, #job.rows) do units[i] = job.rows[i][1] end
-  return units, #job.rows, M.totals(job.totals)
+  for i, r in ipairs(job.top) do units[i] = r[1] end
+  return units, job.totals.n, M.totals(job.totals)
 end
 
 ---------------------------------------------------------------------------
@@ -102,25 +170,27 @@ end
 -- higher quality by quality modules are not followed (they show under the recipe's quality).
 ---------------------------------------------------------------------------
 local function new_side()
-  return { rows = {}, n = 0, rate = 0, counts = { 0, 0, 0, 0, 0 }, crafts = 0, possible = 0, per_min = 0 }
+  return { top = {}, n = 0, rate = 0, counts = { 0, 0, 0, 0, 0 }, crafts = 0, possible = 0, per_min = 0 }
 end
 
 function M.new_items_job(opts)
   return { opts = opts, i = 1, used = new_side(), made = new_side(), items = true }
 end
 
-local function add_to(side, unit, r, f)
+local function add_to(side, unit, r, c1, c2, c3, c4, c5)
   side.n = side.n + 1
   side.rate = side.rate + r
-  for s = 1, 5 do side.counts[s] = side.counts[s] + f.counts[s] end
-  side.rows[#side.rows + 1] = { unit, r, f.enough and 1 or 0 }
+  local counts = side.counts
+  counts[1], counts[2], counts[3], counts[4], counts[5] =
+    counts[1] + c1, counts[2] + c2, counts[3] + c3, counts[4] + c4, counts[5] + c5
+  offer(side.top, unit, r, (c1 + c2 + c3 + c4 + c5) >= MIN_SAMPLES and 1 or 0, true)
 end
 
 -- What one machine takes and makes of the item a minute: used, made (nil when it doesn't).
--- made: every finished craft, bonus ones too, yields the product, except the part ignored by
--- productivity, which only normal crafts yield.
-function M.item_rates(m, f, entry)
-  local normal = f.crafts_per_min or 0
+-- normal is its normal crafts a minute. made: every finished craft, bonus ones too, yields the
+-- product, except the part ignored by productivity, which only normal crafts yield.
+function M.item_rates(m, normal, entry)
+  normal = normal or 0
   local used, made
   if entry.used and entry.used > 0 then used = entry.used * normal end
   if entry.made and entry.made > 0 then
@@ -134,20 +204,24 @@ function M.step_items(db, job, now, io)
   local o = job.opts
   local item = o.item
   local key = item.type .. "/" .. item.name
+  local fluid = item.type == "fluid"
+  local want_quality = item.quality or "normal"
+  local surface, minutes = o.surface, o.minutes
   local list, machines = db.list, db.machines
   local last = math.min(#list, job.i + M.STEP - 1)
   for i = job.i, last do
-    local m = machines[list[i]]
-    local rk = m and m.surface == o.surface and m.recipe
+    local unit = list[i]
+    local m = machines[unit]
+    local rk = m and m.surface == surface and m.recipe
     if rk then
-      local name, quality = rk:match("^(.-)@(.*)$")
-      if item.type == "fluid" or quality == (item.quality or "normal") then
+      local name, quality = split(rk)
+      if fluid or quality == want_quality then
         local entry = io(name)[key]
         if entry then
-          local f = model.figures(m, now, o.minutes)
-          local used, made = M.item_rates(m, f, entry)
-          if entry.used and entry.used > 0 then add_to(job.used, m.unit, used or 0, f) end
-          if entry.made and entry.made > 0 then add_to(job.made, m.unit, made or 0, f) end
+          local c1, c2, c3, c4, c5, per_min = quick(m, now, minutes)
+          local used, made = M.item_rates(m, per_min, entry)
+          if used then add_to(job.used, unit, used, c1, c2, c3, c4, c5) end
+          if made then add_to(job.made, unit, made, c1, c2, c3, c4, c5) end
         end
       end
     end
@@ -159,15 +233,9 @@ end
 -- Each side: the first MAX_ROWS rows as { unit, rate } in order of rate, largest first (few-
 -- sample machines after the others), how many machines, the side's total rate and its figures.
 local function finish_side(side)
-  table.sort(side.rows, function(a, b)
-    if a[3] ~= b[3] then return a[3] > b[3] end
-    if a[2] ~= b[2] then return a[2] > b[2] end
-    return a[1] < b[1]
-  end)
   local rows = {}
-  for i = 1, math.min(M.MAX_ROWS, #side.rows) do rows[i] = { side.rows[i][1], side.rows[i][2] } end
-  local totals = M.totals(side)
-  return { rows = rows, count = side.n, rate = side.rate, totals = totals }
+  for i, r in ipairs(side.top) do rows[i] = { r[1], r[2] } end
+  return { rows = rows, count = side.n, rate = side.rate, totals = M.totals(side) }
 end
 
 function M.finish_items(job)

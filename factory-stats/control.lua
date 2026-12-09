@@ -38,8 +38,13 @@ end
 
 local dev_tick = hook("on_tick")
 script.on_event(defines.events.on_tick, function(e)
-  if dev.timed then dev.timed(collect.on_tick, e) else collect.on_tick(e) end
-  gui.on_tick(e)
+  if dev.timed then
+    dev.timed("gui", gui.on_tick, e)
+    dev.timed("data", collect.on_tick, e)
+  else
+    collect.on_tick(e)
+    gui.on_tick(e)
+  end
   dev_tick(e)
 end)
 

@@ -5,7 +5,10 @@ local collect = require("stats/collect")
 local report = require("stats/report")
 local probe = require("probe")
 local scenes = require("scenes")
+local stress = require("stress")
 local kit = require("kit")
+local views = require("stats/views")
+local gui = require("gui")
 
 local FILE = "factory-stats-data.txt"
 
@@ -15,8 +18,72 @@ local function where(m)
   return string.format("[gps=%d,%d,%s]", math.floor(e.position.x), math.floor(e.position.y), e.surface.name)
 end
 
--- /fstats-data measure: the data layer's own cost over 10 s.
+-- /fstats-data measure (read-only, any save): 10 s of the data layer's tick and of the
+-- window's (open it first to time its refreshes), then single runs of each window job done
+-- whole in one tick on the player's surface, and the size of storage.stats. Profilers can't be
+-- saved: a reload part-way ends the run without a report.
 local timing = nil
+local MEASURE_FILE = "factory-stats-measure.txt"
+local RUNS = 3
+
+local function put(parts, append)
+  helpers.write_file(MEASURE_FILE, parts, append)
+  helpers.write_file(MEASURE_FILE, "\n", true)
+end
+
+-- Runs fn RUNS times, each under its own profiler, and writes one line.
+local function runs(title, fn)
+  local line = { "", title, ":" }
+  local result
+  for _ = 1, RUNS do
+    local p = helpers.create_profiler()
+    result = fn()
+    p.stop()
+    line[#line + 1] = "  "
+    line[#line + 1] = p
+  end
+  put(line, true)
+  return result
+end
+
+local function single_runs(player)
+  local db = collect.db()
+  local surface = player.surface.index
+  local now = game.tick
+  local on_surface = 0
+  for _, m in pairs(db.machines) do if m.surface == surface then on_surface = on_surface + 1 end end
+  put({ "", "Single runs on ", player.surface.name, " (", tostring(on_surface), " of ", tostring(#db.list), " machines), each done whole in one tick:" }, true)
+  local all_true = function() return true end
+  for _, sort in ipairs({ "starved", "machine" }) do
+    runs("  Machines list, no filter, sort " .. sort, function()
+      local job = views.new_job({ surface = surface, minutes = 60, sort = sort, descending = true })
+      repeat until views.step(db, job, now, all_true)
+      return views.finish(job)
+    end)
+  end
+  runs("  Machines list, state now starved", function()
+    local job = views.new_job({ surface = surface, minutes = 60, now_state = 2, sort = "starved", descending = true })
+    repeat until views.step(db, job, now, all_true)
+    return views.finish(job)
+  end)
+  for _, name in ipairs({ "iron-plate", "copper-cable" }) do
+    local item = { type = "item", name = name, quality = "normal" }
+    runs("  Items lists, " .. name, function()
+      local job = views.new_items_job({ surface = surface, minutes = 60, item = item })
+      repeat until views.step_items(db, job, now, collect.recipe_io)
+      return views.finish_items(job)
+    end)
+    local nets = runs("  Logistics read, " .. name, function() return gui.read_logistics(player.force, surface, item, nil) end)
+    local requesters = 0
+    for _, net in pairs(player.force.logistic_networks[player.surface.name] or {}) do requesters = requesters + #net.requesters end
+    put({ "", "    ", tostring(nets and #nets or 0), " networks listed; ", tostring(requesters), " requester points on the surface" }, true)
+  end
+  if player.gui.screen.fs_window then
+    runs("  Window drawn again (render)", function() gui.render(player) end)
+  end
+  local ok, size = pcall(function() return #serpent.dump(db) end)
+  put({ "", "storage.stats: about ", ok and string.format("%.0f KB", size / 1024) or "?", " serialized" }, true)
+end
 
 local function data_text(minutes)
   local db = collect.db()
@@ -31,8 +98,10 @@ commands.add_command("fstats-data", "Development, read-only: writes the data lay
   local player = cmd.player_index and game.get_player(cmd.player_index)
   local arg = cmd.parameter and cmd.parameter:match("^%s*(.-)%s*$") or ""
   if arg == "measure" then
-    timing = { left = 600, ticks = 0, profiler = helpers.create_profiler(true), player = cmd.player_index }
-    if player then player.print("Factory Stats: timing the data layer for 10 s.") end
+    timing = { left = 600, ticks = 0, player = cmd.player_index,
+      data = helpers.create_profiler(true), gui = helpers.create_profiler(true),
+      open = player and player.gui.screen.fs_window ~= nil }
+    if player then player.print("Factory Stats: timing the data layer" .. (timing.open and " and the open window" or "") .. " for 10 s.") end
     return
   end
   helpers.write_file(FILE, data_text(tonumber(arg) or 60))
@@ -40,28 +109,38 @@ commands.add_command("fstats-data", "Development, read-only: writes the data lay
 end)
 
 probe.register()
+stress.register(kit)
 kit.register()
 scenes.register(kit)
 
 -- Hooks for control.lua. The release stub has none of them.
 return {
-  -- Runs the data layer's tick, timed while /fstats-data measure runs.
-  timed = function(fn, e)
+  -- Runs fn(e) (kind "data": the data layer's tick, "gui": the window's), timed while
+  -- /fstats-data measure runs. The data layer's tick ends the run.
+  timed = function(kind, fn, e)
     if not timing then return fn(e) end
-    timing.profiler.restart()
+    local p = timing[kind]
+    p.restart()
     fn(e)
-    timing.profiler.stop()
+    p.stop()
+    if kind ~= "data" then return end
     timing.ticks = timing.ticks + 1
     timing.left = timing.left - 1
     if timing.left <= 0 then
-      timing.profiler.divide(timing.ticks)
-      local db = collect.db()
-      local player = game.get_player(timing.player)
-      local msg = { "", "Factory Stats data layer: ", tostring(#db.list), " machines, ", timing.profiler, " a tick on average over ", tostring(timing.ticks), " ticks." }
-      helpers.write_file("factory-stats-measure.txt", msg)
-      helpers.write_file("factory-stats-measure.txt", "\n", true)
-      if player then player.print(msg) end
+      local t = timing
       timing = nil
+      t.data.divide(t.ticks)
+      t.gui.divide(t.ticks)
+      local db = collect.db()
+      local player = game.get_player(t.player)
+      put({ "", "Factory Stats, tick ", tostring(game.tick), ": ", tostring(#db.list), " machines; samples per tick at most ",
+        tostring(collect.cap()), "; ", tostring(t.ticks), " ticks timed" })
+      put({ "", "Data layer, average a tick: ", t.data }, true)
+      put({ "", "Window, average a tick: ", t.gui, t.open and " (window open from the start)" or " (window closed at the start)" }, true)
+      if player then
+        single_runs(player)
+        player.print("Factory Stats: measured, script-output/" .. MEASURE_FILE .. ".")
+      end
     end
   end,
   on_tick = function(e)

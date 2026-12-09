@@ -213,39 +213,55 @@ end
 -- Figures
 ---------------------------------------------------------------------------
 
--- A machine's figures over the last `minutes` (spec section 5.3). Shares are of all samples
--- (down) or of the samples not down (working, starved, blocked, other); performance and
--- rates are nil when they can't be worked out.
-function M.figures(m, now, minutes)
-  local counts, span, finished = ring.window(m.h, now, minutes)
-  local total = counts[1] + counts[2] + counts[3] + counts[4] + counts[5]
-  local f = { samples = total, counts = counts, enough = total >= M.MIN_SAMPLES, finished = finished }
-  if total == 0 then return f end
-  local up = total - counts[M.DOWN]
-  f.availability = up / total
-  f.down = counts[M.DOWN] / total
-  if up > 0 then
-    f.working = counts[M.WORKING] / up
-    f.starved = counts[M.STARVED] / up
-    f.blocked = counts[M.BLOCKED] / up
-    f.other = counts[M.OTHER] / up
-  end
+-- A machine's figures over the last `minutes` as plain numbers, no tables (the window's jobs
+-- call this for every machine): the five state counts, normal crafts per minute (nil when it
+-- can't be worked out), the crafts per minute the working share allows (nil likewise), and
+-- the normal crafts and finished crafts counted.
+function M.quick(m, now, minutes)
+  local packed, _, finished = ring.window_packed(m.h, now, minutes)
+  local c1, c2, c3, c4, c5 = ring.unpack5(packed)
   -- Normal crafts: products_finished counts bonus crafts too (spec section 4a).
   local crafts = finished / (1 + (m.prod or 0))
-  f.crafts = crafts
+  local per_min, possible
   -- Crafts are counted only at the reads, so the rate's span ends at the last read, not now.
-  local span = m.crafts_since and m.crafts_last
-    and (ring.covered(now, minutes, m.crafts_since) - (now - m.crafts_last)) or 0
-  if span > 0 then
-    f.crafts_per_min = crafts * 3600 / span
+  local since, last = m.crafts_since, m.crafts_last
+  if since and last then
+    local span = ring.covered(now, minutes, since) - (now - last)
+    if span > 0 then per_min = crafts * 3600 / span end
   end
   -- Performance compares two rates: crafts per minute (counted since the first crafts read)
   -- against what the working share allows (sampled since the first sample). Comparing totals
   -- would mix two spans up to a minute apart.
-  if f.crafts_per_min and m.speed and m.energy and m.speed > 0 and m.energy > 0 and counts[M.WORKING] > 0 then
-    local possible_per_min = (counts[M.WORKING] / total) * m.speed * 3600 / (m.energy * 60)
-    f.possible_per_min = possible_per_min
-    f.performance = f.crafts_per_min / possible_per_min
+  local speed, energy = m.speed, m.energy
+  if per_min and speed and energy and speed > 0 and energy > 0 and c1 > 0 then
+    possible = (c1 / (c1 + c2 + c3 + c4 + c5)) * speed * 60 / energy
+  end
+  return c1, c2, c3, c4, c5, per_min, possible, crafts, finished
+end
+
+-- A machine's figures over the last `minutes` (spec section 5.3), as a table. Shares are of
+-- all samples (down) or of the samples not down (working, starved, blocked, other);
+-- performance and rates are nil when they can't be worked out.
+function M.figures(m, now, minutes)
+  local c1, c2, c3, c4, c5, per_min, possible, crafts, finished = M.quick(m, now, minutes)
+  local counts = { c1, c2, c3, c4, c5 }
+  local total = c1 + c2 + c3 + c4 + c5
+  local f = { samples = total, counts = counts, enough = total >= M.MIN_SAMPLES, finished = finished }
+  if total == 0 then return f end
+  local up = total - c4
+  f.availability = up / total
+  f.down = c4 / total
+  if up > 0 then
+    f.working = c1 / up
+    f.starved = c2 / up
+    f.blocked = c3 / up
+    f.other = c5 / up
+  end
+  f.crafts = crafts
+  f.crafts_per_min = per_min
+  if possible then
+    f.possible_per_min = possible
+    f.performance = per_min / possible
   end
   return f
 end

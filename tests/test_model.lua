@@ -32,7 +32,7 @@ do
   eq("ring: span", span, 63 * 300)
   for _ = 1, 100 do ring.add_sample(h, 100, W, 300) end
   c = ring.window(h, 100, 5)
-  eq("ring: a state stops at 127, others unchanged", c[W] .. "/" .. c[O], "127/3")
+  eq("ring: a state stops at 85, others unchanged", c[W] .. "/" .. c[O], "85/3")
   ring.add_crafts(h, 100, 7)
   local _, _, crafts = ring.window(h, 100, 5)
   eq("ring: crafts", crafts, 7)
@@ -51,6 +51,17 @@ do
   eq("ring: an hour-old bucket is reused, never counted", c[S], want)
   c = ring.window(g, now + 2 * 3600 * 60, 60)
   eq("ring: nothing after two quiet hours", c[S], 0)
+  -- Twelve full buckets: each state's sum stays in its own 10 bits.
+  local f = ring.new()
+  for b = 0, 11 do for s = 1, 5 do for _ = 1, ring.MAX_COUNT do ring.add_sample(f, b * ring.BUCKET, s, 1) end end end
+  c = ring.window(f, 11 * ring.BUCKET, 60)
+  eq("ring: 12 full buckets, no carry", table.concat(c, "/"), "1020/1020/1020/1020/1020")
+  -- A ring in the first format (7 bits a state) converts in place.
+  local v1 = ring.new()
+  v1[1], v1[2] = 0, 60 + 2 * 128 + 3 * 128 ^ 4
+  ring.upgrade_v1(v1)
+  c = ring.window(v1, 100, 5)
+  eq("ring: upgraded from 7 bits", table.concat(c, "/"), "60/2/0/0/3")
 end
 
 ---------------------------------------------------------------------------
@@ -271,7 +282,7 @@ do
   for u = 1, 700 do
     local starved = u % 10
     local n = u <= 3 and 5 or 100
-    for k = 1, n do model.sample(db, u, now - (n - k) * 30, k <= starved * n / 10 and S or W) end
+    for k = 1, n do model.sample(db, u, now - (n - k) * 300, k <= starved * n / 10 and S or W) end
     model.crafts(db, u, now - 7200, u % 5 == 0 and "plastic-bar@normal" or "iron-gear-wheel@normal", 0, 1, 0, 1)
     model.crafts(db, u, now, u % 5 == 0 and "plastic-bar@normal" or "iron-gear-wheel@normal", 60, 1, 0, 1)
   end
@@ -313,6 +324,32 @@ do
   eq("views: quality filter, normal", normal_q, 600)
   local _, rare_q = run({ surface = 1, minutes = 60, quality = "rare", sort = "starved", descending = true })
   eq("views: quality filter, rare", rare_q, 0)
+  -- The best-rows buffer gives what a full sort of every machine would, for every key.
+  for _, sort in ipairs(views.KEYS) do
+    for _, desc in ipairs({ true, false }) do
+      local got = run({ surface = 1, minutes = 60, sort = sort, descending = desc })
+      local all = {}
+      for u = 1, 700 do
+        local m = db.machines[u]
+        if m.surface == 1 then
+          local f = model.figures(m, now, 60)
+          local k
+          if sort == "machine" then k = m.name elseif sort == "recipe" then k = m.recipe or ""
+          elseif sort == "now" then k = now - (m.since or now) elseif sort == "crafts" then k = f.crafts_per_min or -1
+          else k = f[sort] or -1 end
+          all[#all + 1] = { u, k, f.enough and 1 or 0 }
+        end
+      end
+      table.sort(all, function(a, b)
+        if a[3] ~= b[3] then return a[3] > b[3] end
+        if a[2] ~= b[2] then if desc then return a[2] > b[2] end return a[2] < b[2] end
+        return a[1] < b[1]
+      end)
+      local same = #got == views.MAX_ROWS
+      for i = 1, #got do if got[i] ~= all[i][1] then same = false end end
+      check("views: best rows = full sort, " .. sort .. (desc and " desc" or " asc"), same)
+    end
+  end
 end
 
 ---------------------------------------------------------------------------

@@ -197,6 +197,17 @@ return {
     end
   end,
   files = files,
+  run_measure = function(dev)
+    local collect = require("stats/collect")
+    local gui = require("gui")
+    cmds["fstats-data"]({ player_index = 1, parameter = "measure" })
+    for _ = 1, 601 do
+      tick = tick + 1
+      dev.timed("gui", gui.on_tick, { tick = tick })
+      dev.timed("data", collect.on_tick, { tick = tick })
+    end
+    return files["factory-stats-measure.txt"] or "NO FILE"
+  end,
   run_gui = function()
     local gui = require("gui")
     local out = {}
@@ -337,7 +348,12 @@ def main():
     for must in ("rows 5", "info {fs.info-is-short}", "fs.info-short-of", "starved now {fs.totals,3,", "petroleum users {fs.totals,1,", "items empty {fs.items-pick}", "items {fs.items-summary,", "used rows 3", "{fs.logi-id,7} 500 40 200 1", "{fs.logi-this-machine,7}", "machines again true", "rare used {fs.items-used-head,0,", "gas used {fs.items-used-head,1,", "rare machines {fs.none}", "closed"):
         if must not in gui_text:
             sys.exit(f"FAIL: window run lacks {must!r}")
-    print("OK: the probe ran to its report, the data layer ran for 20 minutes, and the window worked")
+    measure = fake.run_measure(dev)
+    print(measure)
+    for must in ("Data layer, average a tick", "Machines list, no filter, sort starved", "Items lists, iron-plate", "Logistics read, copper-cable", "storage.stats"):
+        if must not in measure:
+            sys.exit(f"FAIL: measure lacks {must!r}")
+    print("OK: the probe ran to its report, the data layer ran for 20 minutes, the window worked, and the measure ran")
 
 
 if __name__ == "__main__":

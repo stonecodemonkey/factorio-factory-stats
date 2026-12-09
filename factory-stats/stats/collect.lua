@@ -3,6 +3,7 @@
 -- and recipe read per machine every 5 s; one products_finished read per machine a minute.
 -- All data is in storage.stats. Nothing here changes the world.
 local model = require("stats/model")
+local ring = require("stats/ring")
 
 local M = {}
 
@@ -56,6 +57,7 @@ function M.db()
   if not db then
     db = model.new(game.tick)
     db.version = 1
+    db.ring_version = ring.VERSION
     db.scan = {}
     storage.stats = db
   end
@@ -229,6 +231,11 @@ function M.on_tick(ev)
     M.db()
     M.scan_all()
     return
+  end
+  if db.ring_version ~= ring.VERSION then
+    -- Rings from before Dec 9, 2026 packed 7 bits a state: converted once, in one tick.
+    for _, m in pairs(db.machines) do if m.h then ring.upgrade_v1(m.h) end end
+    db.ring_version = ring.VERSION
   end
   if db.scan[1] then scan_step(db) end
   local tick = ev.tick
