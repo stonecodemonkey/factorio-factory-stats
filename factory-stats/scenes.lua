@@ -193,7 +193,7 @@ local function write_report(player)
       local f = model.figures(rec, now, 60)
       lines[#lines + 1] = "  measured: " .. report.line(f)
       lines[#lines + 1] = string.format("            products_finished %.1f/min; productivity used %+d%%; speed %s; recipe %s",
-        f.finished * 3600 / math.max(1, now - (rec.crafts_since or now)), math.floor((rec.prod or 0) * 100 + 0.5),
+        f.finished * 3600 / math.max(1, (rec.crafts_last or now) - (rec.crafts_since or now)), math.floor((rec.prod or 0) * 100 + 0.5),
         tostring(rec.speed), tostring(rec.recipe))
     else
       lines[#lines + 1] = "  measured: NOT IN THE DATA LAYER"
