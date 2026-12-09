@@ -524,7 +524,7 @@ local function render_info(player, st, body)
   local state = status and STATE_KEYS[model.state_of(status)] or "other"
   label(top, { "", "[entity=" .. e.name .. "] ", proto and proto.localised_name or e.name,
     string.format(" (%d, %d)  ", math.floor(e.position.x), math.floor(e.position.y)) }, "bold_label")
-  local sl = label(top, { "", { "fs.state-" .. state }, ": ", status and { "entity-status." .. status:gsub("_", "-") } or "?" })
+  local sl = label(top, { "", { "fs.state-" .. state }, ": ", status and { "?", { "entity-status." .. status:gsub("_", "-") }, status } or "?" })
   sl.style.font_color = COLOR[state] or COLOR.grey
   local gap = top.add({ type = "empty-widget" })
   gap.style.horizontally_stretchable = true
@@ -541,7 +541,10 @@ local function render_info(player, st, body)
   local fluids = held_fluids(e)
   local t = frame.add({ type = "table", column_count = 5, draw_horizontal_line_after_headers = true })
   t.style.horizontal_spacing = 16
-  for _, h in ipairs({ "ingredient", "held", "per-craft", "per-minute", "short" }) do label(t, { "fs.info-" .. h }, "bold_label") end
+  -- The Short column has no header: an empty locale value is dropped by the game and shows as
+  -- "Unknown key: fs.info-short" (found in game, Dec 9, 2026).
+  for _, h in ipairs({ "ingredient", "held", "per-craft", "per-minute" }) do label(t, { "fs.info-" .. h }, "bold_label") end
+  label(t, "", "bold_label")
   local short = {}
   for _, ing in pairs(recipe.ingredients) do
     local held
