@@ -8,6 +8,7 @@ local scenes = require("scenes")
 local stress = require("stress")
 local kit = require("kit")
 local views = require("stats/views")
+local model = require("stats/model")
 local gui = require("gui")
 
 local FILE = "factory-stats-data.txt"
@@ -53,6 +54,40 @@ local function single_runs(player)
   local on_surface = 0
   for _, m in pairs(db.machines) do if m.surface == surface then on_surface = on_surface + 1 end end
   put({ "", "Single runs on ", player.surface.name, " (", tostring(on_surface), " of ", tostring(#db.list), " machines), each done whole in one tick:" }, true)
+  -- Each game read on its own, per machine, over up to 2,000 machines of the surface (the
+  -- crafts read cost about 17 µs in the user's save, Dec 9, 2026, far above its known reads).
+  local es = {}
+  for _, unit in ipairs(model.surface_list(db, surface)) do
+    local m = db.machines[unit]
+    if m and m.e and m.e.valid then es[#es + 1] = m.e end
+    if #es >= 2000 then break end
+  end
+  local recipes = {}
+  for i, e in ipairs(es) do recipes[i] = { e.get_recipe() } end
+  local READS = {
+    { "valid", function(e) return e.valid end },
+    { "status", function(e) return e.status end },
+    { "get_recipe()", function(e) return e.get_recipe() end },
+    { "recipe.name", function(e, r) return r[1] and r[1].name end },
+    { "quality.name", function(e, r) return r[2] and r[2].name end },
+    { "products_finished", function(e) return e.products_finished end },
+    { "crafting_speed", function(e) return e.crafting_speed end },
+    { "productivity_bonus", function(e) return e.productivity_bonus end },
+    { "force", function(e) return e.force end },
+    { "force.index", function(e) return e.force.index end },
+    { "type", function(e) return e.type end },
+    { "an empty call (the loop's own cost)", function() end },
+  }
+  local line = { "", "Reads per machine over ", tostring(#es), " machines:" }
+  for _, r in ipairs(READS) do
+    local fn = r[2]
+    local p = helpers.create_profiler()
+    for i, e in ipairs(es) do fn(e, recipes[i]) end
+    p.stop()
+    p.divide(math.max(1, #es))
+    line[#line + 1] = { "", "\n  ", r[1], ": ", p }
+  end
+  put(line, true)
   local all_true = function() return true end
   for _, sort in ipairs({ "starved", "machine" }) do
     runs("  Machines list, no filter, sort " .. sort, function()
