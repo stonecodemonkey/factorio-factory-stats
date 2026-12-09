@@ -108,6 +108,27 @@ do
   for _, t in ipairs(times) do if not distinct[t] then distinct[t] = true n = n + 1 end end
   check("schedule: samples land on many points of a cycle", n > 40, n)
 
+  -- The scenes' case (Dec 8, 2026): 8 machines working 48% of a 600-tick cycle. Locked
+  -- samples read exactly 50%; spread ones find 48%.
+  local scenes = machines(8)
+  local working, total = 0, 0
+  for tick = 1, 400 * model.PERIOD do
+    for _, u in ipairs(model.due_samples(scenes, 50)) do
+      if u == 3 then
+        total = total + 1
+        if tick % 600 < 288 then working = working + 1 end
+      end
+    end
+  end
+  near("schedule: samples of a machine on a 10 s cycle find its 48%", working / total, 0.48, 0.04)
+  local steel = 0
+  for tick = 1, 400 * model.PERIOD do
+    for _, u in ipairs(model.due_samples(scenes, 50)) do
+      if u == 5 and tick % 600 >= 480 then steel = steel + 1 end
+    end
+  end
+  check("schedule: an idle fifth of a cycle is sampled", steel > 20, steel)
+
   local big = machines(30000)
   eq("schedule: the cap binds at 30,000 machines", #model.due_samples(big, 50), 50)
 

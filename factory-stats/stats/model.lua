@@ -12,7 +12,7 @@
 --   state, since,                        its state at the last sample, and since when
 --   last,                                the tick of its last sample
 --   first,                               when its figures start (added, or its recipe changed)
---   pf, crafts_since                     products_finished at the last crafts read; the tick of the first
+--   pf, crafts_since, crafts_last        products_finished at the last crafts read; the ticks of the first and last
 --   speed, prod, energy,                 crafting speed, total productivity, recipe time (s)
 --   h,                                   its ring (ring.lua), created at the first sample
 -- }
@@ -50,7 +50,7 @@ function M.new(tick)
     machines = {}, list = {}, pos = {},
     round = nil, credit = 0,
     crafts_credit = 0, crafts_next = 1,
-    seed = 20261208,
+    seed = 20261208,   -- Park-Miller: any value from 1 to 2^31 - 2
     created = tick,
   }
 end
@@ -90,10 +90,13 @@ end
 -- Scheduling
 ---------------------------------------------------------------------------
 
+-- A small deterministic generator (multiplayer: every client draws the same numbers): Park and
+-- Miller's, whose products stay under 2^46, exact in Lua's doubles. A number in [0, n) is taken
+-- from the whole value, not its low bits: the first version used a power-of-two LCG's low bits,
+-- which repeat with a short period and locked the samples to a 10 s cycle (scenes, Dec 8, 2026).
 local function random(db, n)
-  -- A small deterministic generator (multiplayer: every client draws the same numbers).
-  db.seed = (db.seed * 1103515245 + 12345) % 2147483648
-  return db.seed % n
+  db.seed = (db.seed * 16807) % 2147483647
+  return math.floor(db.seed / 2147483647 * n)
 end
 
 -- A new round visits every machine once, in list order from a random start. A machine is then
@@ -165,6 +168,7 @@ local function restart(m, tick)
   m.first = tick
   m.pf = nil
   m.crafts_since = nil
+  m.crafts_last = nil
   m.last = nil
 end
 
@@ -201,6 +205,7 @@ function M.crafts(db, unit, tick, recipe, pf, speed, prod, energy)
   elseif not m.pf then
     m.crafts_since = tick   -- the first read only sets the baseline
   end
+  m.crafts_last = tick
   m.pf, m.speed, m.prod, m.energy = pf, speed, prod, energy
 end
 
@@ -228,8 +233,11 @@ function M.figures(m, now, minutes)
   -- Normal crafts: products_finished counts bonus crafts too (spec section 4a).
   local crafts = finished / (1 + (m.prod or 0))
   f.crafts = crafts
-  if m.crafts_since then
-    f.crafts_per_min = crafts * 3600 / ring.covered(now, minutes, m.crafts_since)
+  -- Crafts are counted only at the reads, so the rate's span ends at the last read, not now.
+  local span = m.crafts_since and m.crafts_last
+    and (ring.covered(now, minutes, m.crafts_since) - (now - m.crafts_last)) or 0
+  if span > 0 then
+    f.crafts_per_min = crafts * 3600 / span
   end
   -- Performance compares two rates: crafts per minute (counted since the first crafts read)
   -- against what the working share allows (sampled since the first sample). Comparing totals
