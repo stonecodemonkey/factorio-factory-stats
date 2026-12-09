@@ -105,7 +105,7 @@ local cap_cache
 function M.cap()
   if not cap_cache then
     local s = settings.global[SETTING]
-    cap_cache = s and s.value or 50
+    cap_cache = s and s.value or 20
   end
   return cap_cache
 end
@@ -115,7 +115,7 @@ function M.on_setting_changed(ev)
 end
 
 -- A reused buffer for the units due this tick (outside storage: filled afresh every tick).
-local due = {}
+local due, due_crafts = {}, {}
 local OTHER = model.OTHER
 local sample_m = model.sample_m
 
@@ -138,19 +138,38 @@ local function recipe_data(name)
   return c
 end
 
-local function research_bonus(force, name)
-  local f = research_cache[force.index]
+-- By the machine's stored force index: reading e.force made a new object every read.
+local function research_bonus(force_index, name)
+  local f = research_cache[force_index]
   if not f then
     f = {}
-    research_cache[force.index] = f
+    research_cache[force_index] = f
   end
   local b = f[name]
   if b == nil then
-    local r = force.recipes[name]
+    local force = game.forces[force_index]
+    local r = force and force.recipes[name]
     b = r and r.productivity_bonus or 0
     f[name] = b
   end
   return b
+end
+
+-- "name@quality" made once per pair, outside storage (a new string every read fed the
+-- garbage collector, whose work the allocating code pays for).
+local keys = {}
+local function recipe_key(name, quality)
+  local q = keys[name]
+  if not q then
+    q = {}
+    keys[name] = q
+  end
+  local k = q[quality]
+  if not k then
+    k = name .. "@" .. quality
+    q[quality] = k
+  end
+  return k
 end
 
 -- recipe name -> { ["item/name"] = { used, made, ignored } } for the Items tab (views.step_items).
@@ -196,8 +215,8 @@ end
 -- The total productivity: the entity's (modules, beacons, the machine's own bonus) plus the
 -- recipe's research bonus, which the entity's doesn't include (spec section 4a), capped at the
 -- recipe's maximum.
-local function productivity(e, name, data)
-  local prod = (e.productivity_bonus or 0) + research_bonus(e.force, name)
+local function productivity(e, m, name, data)
+  local prod = (e.productivity_bonus or 0) + research_bonus(m.force, name)
   if data.max_prod and prod > data.max_prod then prod = data.max_prod end
   return prod
 end
@@ -215,8 +234,8 @@ local function read_crafts(db, unit, tick)
     return
   end
   local data = recipe_data(name)
-  model.crafts(db, unit, tick, name .. "@" .. quality, e.products_finished, e.crafting_speed,
-    productivity(e, name, data), data.energy)
+  model.crafts(db, unit, tick, recipe_key(name, quality), e.products_finished, e.crafting_speed,
+    productivity(e, m, name, data), data.energy)
 end
 
 function M.on_tick(ev)
@@ -268,7 +287,8 @@ function M.on_tick(ev)
     P.samples.stop()
     P.crafts.restart()
   end
-  for _, unit in ipairs(model.due_crafts(db)) do read_crafts(db, unit, tick) end
+  local cunits, cn = model.due_crafts(db, due_crafts)
+  for i = 1, cn do read_crafts(db, cunits[i], tick) end
   if P then P.crafts.stop() end
 end
 

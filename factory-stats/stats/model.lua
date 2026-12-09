@@ -189,19 +189,22 @@ function M.due_samples(db, cap, out)
 end
 
 -- The units whose crafts to read this tick: in list order, each once per CRAFTS_PERIOD.
-function M.due_crafts(db)
+-- out, if given, is a buffer to fill: use the count returned.
+function M.due_crafts(db, out)
   local n = #db.list
-  local out = {}
-  if n == 0 then return out end
+  out = out or {}
+  local count = 0
+  if n == 0 then return out, 0 end
   db.crafts_credit = db.crafts_credit + n
   local take = math.floor(db.crafts_credit / M.CRAFTS_PERIOD)
   db.crafts_credit = db.crafts_credit - take * M.CRAFTS_PERIOD
   for _ = 1, take do
     if db.crafts_next > n then db.crafts_next = 1 end
-    out[#out + 1] = db.list[db.crafts_next]
+    count = count + 1
+    out[count] = db.list[db.crafts_next]
     db.crafts_next = db.crafts_next + 1
   end
-  return out
+  return out, count
 end
 
 ---------------------------------------------------------------------------

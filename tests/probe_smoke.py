@@ -163,6 +163,7 @@ game = {
   surfaces = setmetatable({ nauvis = surface }, { __index = function(t, k) if k == 1 then return surface end end }),
   get_player = function() return player end,
   players = { player },
+  forces = { [1] = { index = 1, recipes = {} } },
   print = print,
 }
 setmetatable(game, { __index = function(t, k) if k == "tick" then return tick end error("LuaGameScript doesn't contain key " .. k) end })

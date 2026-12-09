@@ -298,6 +298,11 @@ local function render_totals(st, body)
     l.caption = { "fs.totals", tostring(res.count), tostring(#res.units), pct(f.availability), pct(f.working), pct(f.starved),
       pct(f.blocked), pct(f.performance), rate(f.crafts_per_min) }
   end
+  -- Spec section 7: above the cap each machine is sampled less often, and the window says so.
+  local n, cap = #collect.db().list, collect.cap()
+  if n > cap * model.PERIOD then
+    l.caption = { "", l.caption, "\n", { "fs.sampling-slower", tostring(n), string.format("%.1f", n / cap / 60), tostring(cap) } }
+  end
 end
 
 ---------------------------------------------------------------------------
@@ -790,7 +795,7 @@ function M.open(player)
   pane.style.padding = 12
   local body = pane.add({ type = "flow", name = "fs_body", direction = "vertical" })
   body.style.vertical_spacing = 8
-  body.add({ type = "label", name = "fs_totals" })
+  body.add({ type = "label", name = "fs_totals" }).style.single_line = false
   player.opened = frame
   player.set_shortcut_toggled(M.SHORTCUT, true)
   -- A new list for these filters; the old one, if any, shows until it is ready.
