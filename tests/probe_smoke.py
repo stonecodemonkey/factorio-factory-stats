@@ -37,12 +37,18 @@ helpers = {
 }
 defines = {
   entity_status = { working = 1, no_power = 2, item_ingredient_shortage = 3, full_output = 4, fluid_ingredient_shortage = 5, no_recipe = 6, something_new = 7 },
-  inventory = { furnace_source = 2, assembling_machine_input = 2, rocket_silo_input = 2, furnace_result = 3, assembling_machine_output = 3 },
+  inventory = { crafter_input = 2, furnace_source = 2, assembling_machine_input = 2, rocket_silo_input = 2, furnace_result = 3, assembling_machine_output = 3 },
   relative_gui_type = { assembling_machine_gui = 1, furnace_gui = 2, rocket_silo_gui = 3 },
   relative_gui_position = { right = 1 },
   target_type = { entity = 1 },
+  controllers = { remote = 1 },
 }
-prototypes = { recipe = {} }
+prototypes = {
+  recipe = {},
+  entity = setmetatable({}, { __index = function(t, k) return { name = k, localised_name = { "entity-name." .. k } } end }),
+  item = setmetatable({}, { __index = function(t, k) return { name = k, localised_name = { "item-name." .. k } } end }),
+  fluid = setmetatable({}, { __index = function(t, k) return { name = k, localised_name = { "fluid-name." .. k } } end }),
+}
 script = { active_mods = { base = "2.1.25" }, register_on_object_destroyed = function() return 1 end }
 settings = { global = {} }
 commands = { add_command = function(name, help, fn) cmds[name] = fn end }
@@ -94,17 +100,50 @@ local list = {
 }
 surface.find_entities_filtered = function() return list end
 
+local function element(spec, parent)
+  local el = { valid = true, type = spec.type, name = spec.name, tags = spec.tags or {}, style = {}, children = {},
+    caption = spec.caption, selected_index = spec.selected_index, items = spec.items, visible = true }
+  el.add = function(s)
+    assert(s.type, "add without a type")
+    local c = element(s, el)
+    if s.index then table.insert(el.children, s.index, c) else el.children[#el.children + 1] = c end
+    return c
+  end
+  el.destroy = function()
+    el.valid = false
+    if parent then
+      for i, c in ipairs(parent.children) do if c == el then table.remove(parent.children, i) break end end
+    end
+  end
+  el.clear = function() for i = #el.children, 1, -1 do el.children[i].destroy() end end
+  return setmetatable(el, { __index = function(t, k)
+    for _, c in ipairs(rawget(t, "children")) do if c.name == k then return c end end
+  end })
+end
 local players = {}
 local player = { index = 1, valid = true, force = { name = "player", recipes = {} }, opened = nil, opened_gui_type = 0 }
-player.print = function(s) print("print: " .. s) end
+player.print = function(s) print("print: " .. tostring(s)) end
+player.surface = surface
+player.connected = true
+player.zoom = 0.2
+player.gui_screen = element({ type = "screen" })
+player.set_shortcut_toggled = function(name, on) player.toggled = on end
 local relative = {}
-player.gui = { relative = setmetatable({}, { __index = function(t, k) if k == "add" then return function(spec) local f = { valid = true, destroy = function() relative[spec.name] = nil end } f.add = function() return {} end relative[spec.name] = f return f end end return relative[k] end }) }
+player.gui = { screen = player.gui_screen, relative = setmetatable({}, { __index = function(t, k) if k == "add" then return function(spec) local f = { valid = true, destroy = function() relative[spec.name] = nil end } f.add = function() return {} end relative[spec.name] = f return f end end return relative[k] end }) }
 game = {
   surfaces = setmetatable({ nauvis = surface }, { __index = function(t, k) if k == 1 then return surface end end }),
   get_player = function() return player end,
+  players = { player },
   print = print,
 }
 setmetatable(game, { __index = function(t, k) if k == "tick" then return tick end error("LuaGameScript doesn't contain key " .. k) end })
+
+function serpent_like(x)
+  if type(x) ~= "table" then return tostring(x) end
+  local parts = {}
+  for i, v in ipairs(x) do parts[i] = serpent_like(v) end
+  return "{" .. table.concat(parts, ",") .. "}"
+end
 
 return {
   run_collect = function(ticks)
@@ -129,6 +168,64 @@ return {
     end
   end,
   files = files,
+  run_gui = function()
+    local gui = require("gui")
+    local out = {}
+    local function find(el, pred, acc)
+      acc = acc or {}
+      if pred(el) then acc[#acc + 1] = el end
+      for _, c in ipairs(el.children) do find(c, pred, acc) end
+      return acc
+    end
+    local function step(n) for _ = 1, n do tick = tick + 1 gui.on_tick({ tick = tick }) end end
+    gui.on_shortcut({ prototype_name = gui.SHORTCUT, player_index = 1 })
+    local frame = player.gui.screen.fs_window
+    assert(frame and player.toggled, "window not open")
+    step(2)
+    local body = frame.fs_inside.fs_pane.fs_body
+    local rows = (#body.fs_table.children / 7) - 1
+    out[#out + 1] = "rows " .. rows
+    out[#out + 1] = "totals " .. serpent_like(body.fs_totals.caption)
+    -- Info on the starved machine (unit 2: status 3, item_ingredient_shortage).
+    local infos = find(frame, function(el) return el.tags.fs == "info" end)
+    local starved
+    for _, b in ipairs(infos) do if b.tags.unit == 2 then starved = b end end
+    assert(starved, "no Info button for unit 2")
+    gui.on_click({ element = starved, player_index = 1 })
+    local info = body.fs_info
+    assert(info, "no Info panel")
+    local texts = find(info, function(el) return el.caption ~= nil end)
+    for _, t in ipairs(texts) do out[#out + 1] = "info " .. serpent_like(t.caption) end
+    -- Show, sort, filters, the refresh, close.
+    gui.on_click({ element = infos[1], player_index = 1 })
+    local show = find(frame, function(el) return el.tags.fs == "show" end)[1]
+    gui.on_click({ element = show, player_index = 1 })
+    local head = find(frame, function(el) return el.tags.fs == "sort" and el.tags.key == "performance" end)[1]
+    gui.on_click({ element = head, player_index = 1 })
+    step(2)
+    frame = player.gui.screen.fs_window
+    local dd = find(frame, function(el) return el.tags.fs == "now-state" end)[1]
+    dd.selected_index = 3
+    gui.on_selection({ element = dd, player_index = 1 })
+    step(2)
+    frame = player.gui.screen.fs_window
+    out[#out + 1] = "starved now " .. serpent_like(frame.fs_inside.fs_pane.fs_body.fs_totals.caption)
+    local ing = find(frame, function(el) return el.tags.fs == "ingredient" end)[1]
+    ing.elem_value = { type = "fluid", name = "petroleum-gas" }
+    gui.on_elem_changed({ element = ing, player_index = 1 })
+    frame = player.gui.screen.fs_window
+    local dd2 = find(frame, function(el) return el.tags.fs == "now-state" end)[1]
+    dd2.selected_index = 1
+    gui.on_selection({ element = dd2, player_index = 1 })
+    step(2)
+    frame = player.gui.screen.fs_window
+    out[#out + 1] = "petroleum users " .. serpent_like(frame.fs_inside.fs_pane.fs_body.fs_totals.caption)
+    step(400)
+    gui.on_closed({ element = frame, player_index = 1 })
+    assert(not player.gui.screen.fs_window and not player.toggled, "window not closed")
+    out[#out + 1] = "closed"
+    return table.concat(out, "\n")
+  end,
 }
 """
 
@@ -153,7 +250,12 @@ def main():
     for must in ("Machines: 5", "assembling-machine-3", "Most starved machines"):
         if must not in text:
             sys.exit(f"FAIL: data layer report lacks {must!r}")
-    print("OK: the probe ran to its report, and the data layer ran for 20 minutes")
+    gui_text = fake.run_gui()
+    print(gui_text)
+    for must in ("rows 5", "info {fs.info-is-short}", "fs.info-short-of", "starved now {fs.totals,3,", "petroleum users {fs.totals,1,", "closed"):
+        if must not in gui_text:
+            sys.exit(f"FAIL: window run lacks {must!r}")
+    print("OK: the probe ran to its report, the data layer ran for 20 minutes, and the window worked")
 
 
 if __name__ == "__main__":

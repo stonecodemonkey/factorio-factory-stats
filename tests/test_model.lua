@@ -257,6 +257,61 @@ do
 end
 
 ---------------------------------------------------------------------------
+-- views: the Machines tab's list
+---------------------------------------------------------------------------
+do
+  local views = require("stats/views")
+  -- 700 machines on two surfaces: on surface 1, unit u starved u % 10 tenths of its samples;
+  -- every fifth one makes plastic, the rest gears; units 1 to 3 only just added (few samples).
+  local db = model.new(0)
+  for u = 1, 700 do
+    model.add(db, { unit = u, surface = u <= 600 and 1 or 2, name = u % 2 == 0 and "assembling-machine-3" or "assembling-machine-2" }, 0)
+  end
+  local now = 3600 * 10
+  for u = 1, 700 do
+    local starved = u % 10
+    local n = u <= 3 and 5 or 100
+    for k = 1, n do model.sample(db, u, now - (n - k) * 30, k <= starved * n / 10 and S or W) end
+    model.crafts(db, u, now - 7200, u % 5 == 0 and "plastic-bar@normal" or "iron-gear-wheel@normal", 0, 1, 0, 1)
+    model.crafts(db, u, now, u % 5 == 0 and "plastic-bar@normal" or "iron-gear-wheel@normal", 60, 1, 0, 1)
+  end
+  local function uses(recipe, ing)
+    return (recipe == "plastic-bar" and (ing == "coal" or ing == "petroleum-gas")) or (recipe == "iron-gear-wheel" and ing == "iron-plate")
+  end
+  local function run(opts)
+    local job = views.new_job(opts)
+    local steps = 0
+    repeat steps = steps + 1 until views.step(db, job, now, uses)
+    local units, count, totals = views.finish(job)
+    return units, count, totals, steps
+  end
+  local units, count, totals, steps = run({ surface = 1, minutes = 60, sort = "starved", descending = true })
+  eq("views: surface filter", count, 600)
+  eq("views: 50 rows shown", #units, views.MAX_ROWS)
+  eq("views: worked out in steps of " .. views.STEP, steps, math.ceil(700 / views.STEP))
+  local m1 = db.machines[units[1]]
+  near("views: most starved first", model.figures(m1, now, 60).starved, 0.9, 1e-9)
+  local few_last = true
+  for i = 1, #units do if units[i] <= 3 then few_last = false end end
+  check("views: few-sample machines not among the first rows", few_last)
+  near("views: totals' starved share", totals.starved, 0.45, 0.02)
+  local _, plastic = run({ surface = 1, minutes = 60, recipe = "plastic-bar", sort = "starved", descending = true })
+  eq("views: recipe filter", plastic, 120)
+  local _, coal = run({ surface = 1, minutes = 60, ingredient = "coal", sort = "starved", descending = true })
+  eq("views: ingredient filter", coal, 120)
+  local _, am2 = run({ surface = 1, minutes = 60, kind = "assembling-machine-2", sort = "machine" })
+  eq("views: machine kind filter", am2, 300)
+  local _, starved_now = run({ surface = 1, minutes = 60, now_state = S, sort = "starved", descending = true })
+  -- The last sample is starved only where every sample was (none here): k <= starved*n/10 < n.
+  eq("views: state-now filter", starved_now, 0)
+  local _, working_now = run({ surface = 2, minutes = 60, now_state = W, sort = "starved" })
+  eq("views: state-now filter, working", working_now, 100)
+  local asc = run({ surface = 1, minutes = 60, sort = "starved", descending = false })
+  near("views: ascending puts the least starved first", model.figures(db.machines[asc[1]], now, 60).starved, 0, 1e-9)
+  near("views: totals' crafts per minute (30 each)", totals.crafts_per_min, 600 * 30, 10)
+end
+
+---------------------------------------------------------------------------
 -- Memory: 10,000 machines with a full hour
 ---------------------------------------------------------------------------
 do

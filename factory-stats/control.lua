@@ -1,6 +1,8 @@
 -- Factory Stats. control.lua registers every event once (a mod has one handler per event)
--- and passes it on: the data layer (stats/collect.lua) and the development tools.
+-- and passes it on: the data layer (stats/collect.lua), the window (gui.lua) and the
+-- development tools.
 local collect = require("stats/collect")
+local gui = require("gui")
 local dev = require("devtools")
 
 local function hook(name)
@@ -19,6 +21,7 @@ end)
 script.on_configuration_changed(function()
   collect.db()
   collect.scan_all()
+  gui.on_configuration_changed()
 end)
 
 for _, name in ipairs({ "on_built_entity", "on_robot_built_entity", "on_space_platform_built_entity",
@@ -36,7 +39,18 @@ end
 local dev_tick = hook("on_tick")
 script.on_event(defines.events.on_tick, function(e)
   if dev.timed then dev.timed(collect.on_tick, e) else collect.on_tick(e) end
+  gui.on_tick(e)
   dev_tick(e)
 end)
-script.on_event(defines.events.on_gui_click, hook("on_gui_click"))
+
+-- The window
+script.on_event(defines.events.on_lua_shortcut, gui.on_shortcut)
+local dev_click = hook("on_gui_click")
+script.on_event(defines.events.on_gui_click, function(e)
+  if not gui.on_click(e) then dev_click(e) end
+end)
+script.on_event(defines.events.on_gui_selection_state_changed, gui.on_selection)
+script.on_event(defines.events.on_gui_elem_changed, gui.on_elem_changed)
+script.on_event(defines.events.on_gui_closed, gui.on_closed)
+script.on_event(defines.events.on_player_removed, gui.on_player_removed)
 script.on_event(defines.events.on_gui_opened, hook("on_gui_opened"))

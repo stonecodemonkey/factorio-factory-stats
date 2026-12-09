@@ -34,7 +34,7 @@ end
 
 -- The machine's recipe, its quality's name, and its prototype-or-recipe (for energy).
 -- An idle furnace's comes from previous_recipe (spec section 4a).
-local function recipe_of(e)
+function M.recipe_of(e)
   local r, q = e.get_recipe()
   if r then return r.name, nm(q), r end
   if e.type == "furnace" then
@@ -175,7 +175,7 @@ local function read_crafts(db, unit, tick)
     if m then model.remove(db, unit) end
     return
   end
-  local name, quality = recipe_of(e)
+  local name, quality = M.recipe_of(e)
   if not name then
     model.crafts(db, unit, tick, false)
     return
