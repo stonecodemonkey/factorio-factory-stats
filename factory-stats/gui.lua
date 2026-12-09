@@ -164,7 +164,8 @@ local function add_row(t)
   bar.style.width = BAR_WIDTH
   bar.style.vertical_align = "center"
   for _, key in ipairs({ "working", "starved", "blocked", "other" }) do
-    local p = bar.add({ type = "progressbar", name = "fs_" .. key, value = 1 })
+    -- The parts ignore the mouse, so the bar's own tooltip shows: one write a refresh, not five.
+    local p = bar.add({ type = "progressbar", name = "fs_" .. key, value = 1, ignored_by_interaction = true })
     p.style.color = COLOR[key]
     p.style.bar_width = 12
     p.style.width = 0
@@ -174,18 +175,25 @@ local function add_row(t)
   t.add({ type = "label" })
 end
 
--- Each share's part of the bar; the parts never add up to more than BAR_WIDTH.
-local function set_bar(bar, f, tooltip)
+-- Each share's part of the bar; the parts never add up to more than BAR_WIDTH. rc, if given,
+-- remembers what the bar shows, and only what changed is written (tip_key stands for the
+-- tooltip's text).
+local function set_bar(bar, f, tooltip, rc, tip_key)
   local used = 0
   for _, key in ipairs({ "working", "starved", "blocked", "other" }) do
-    local p = bar["fs_" .. key]
     local w = math.min(math.floor((f[key] or 0) * BAR_WIDTH + 0.5), BAR_WIDTH - used)
     used = used + w
-    p.visible = w > 0
-    p.style.width = w
-    p.tooltip = tooltip or ""
+    if not rc or rc[key] ~= w then
+      local p = bar["fs_" .. key]
+      p.visible = w > 0
+      p.style.width = w
+      if rc then rc[key] = w end
+    end
   end
-  bar.tooltip = tooltip or ""
+  if not rc or rc.tip ~= tip_key then
+    bar.tooltip = tooltip or ""
+    if rc then rc.tip = tip_key end
+  end
 end
 
 local function machine_caption(m)
@@ -198,33 +206,53 @@ local function bar_tooltip(f)
   return { "fs.bar-tooltip", pct(f.working), pct(f.starved), pct(f.blocked), pct(f.other), pct(f.down), tostring(f.samples) }
 end
 
-local function fill_row(cells, i, unit, db, now, minutes)
+-- One row. rc remembers what the row shows; only what changed is written (the redraw cost
+-- about 2 ms for 50 rows in the user's save, Dec 9, 2026, writing every cell every time).
+local WHITE = { 1, 1, 1 }
+local function fill_row(cells, i, unit, db, now, minutes, rc)
   local base = (i - 1) * COLUMNS
   local first = cells[base + 1]
   local m = db.machines[unit]
-  local tags = { fs = "show", unit = unit }
-  first.fs_show.tags = tags
-  first.fs_info_button.tags = { fs = "info", unit = unit }
-  if not (m and m.e and m.e.valid) then
-    first.fs_name.caption = { "fs.gone" }
+  local valid = m and m.e and m.e.valid
+  if rc.unit ~= unit or rc.valid ~= valid then
+    for k in pairs(rc) do rc[k] = nil end
+    rc.unit, rc.valid = unit, valid
+    first.fs_show.tags = { fs = "show", unit = unit }
+    first.fs_info_button.tags = { fs = "info", unit = unit }
+    first.fs_name.caption = valid and machine_caption(m) or { "fs.gone" }
+  end
+  if not valid then
     for c = 2, COLUMNS do if cells[base + c].type == "label" then cells[base + c].caption = "" end end
-    set_bar(cells[base + 5], {}, nil)
+    set_bar(cells[base + 5], {}, nil, rc, "")
     return
   end
-  first.fs_name.caption = machine_caption(m)
   local f = model.figures(m, now, minutes)
   local grey = not f.enough
-  cells[base + 2].caption = m.recipe == nil and { "fs.not-read-yet" } or recipe_text(m.recipe or nil)
+  local recipe = tostring(m.recipe)
+  if rc.recipe ~= recipe then
+    cells[base + 2].caption = m.recipe == nil and { "fs.not-read-yet" } or recipe_text(m.recipe or nil)
+    rc.recipe = recipe
+  end
   local s = m.state and STATE_KEYS[m.state]
-  local now_cell = cells[base + 3]
-  now_cell.caption = s and { "", { "fs.state-" .. s }, " ", duration(now - (m.since or now)) } or { "fs.not-sampled" }
-  now_cell.style.font_color = s and (COLOR[s] or COLOR.grey) or COLOR.grey
-  cells[base + 4].caption = pct(f.availability)
-  set_bar(cells[base + 5], f, bar_tooltip(f))
-  cells[base + 6].caption = pct(f.performance)
-  cells[base + 7].caption = rate(f.crafts_per_min)
-  for _, c in ipairs({ 4, 6, 7 }) do cells[base + c].style.font_color = grey and COLOR.grey or { 1, 1, 1 } end
-  cells[base + 4].tooltip = grey and { "fs.few-samples", tostring(f.samples) } or ""
+  local now_text = s and (s .. " " .. duration(now - (m.since or now))) or ""
+  if rc.now ~= now_text then
+    local now_cell = cells[base + 3]
+    now_cell.caption = s and { "", { "fs.state-" .. s }, " ", duration(now - (m.since or now)) } or { "fs.not-sampled" }
+    now_cell.style.font_color = s and (COLOR[s] or COLOR.grey) or COLOR.grey
+    rc.now = now_text
+  end
+  local avail, perf, crafts = pct(f.availability), pct(f.performance), rate(f.crafts_per_min)
+  if rc.avail ~= avail then cells[base + 4].caption = avail rc.avail = avail end
+  if rc.perf ~= perf then cells[base + 6].caption = perf rc.perf = perf end
+  if rc.crafts ~= crafts then cells[base + 7].caption = crafts rc.crafts = crafts end
+  if rc.grey ~= grey then
+    for _, c in ipairs({ 4, 6, 7 }) do cells[base + c].style.font_color = grey and COLOR.grey or WHITE end
+    if not grey then cells[base + 4].tooltip = "" end
+    rc.grey = grey
+  end
+  if grey then cells[base + 4].tooltip = { "fs.few-samples", tostring(f.samples) } end
+  set_bar(cells[base + 5], f, bar_tooltip(f), rc,
+    table.concat({ pct(f.working), pct(f.starved), pct(f.blocked), pct(f.other), pct(f.down), f.samples }, "|"))
 end
 
 -- The table updates in place when it has the same number of rows (so the scroll position stays);
@@ -236,18 +264,24 @@ local function render_table(player, st, body)
   local now = res.now
   local t = body.fs_table
   local rows = #res.units
-  if not (t and t.valid and #t.children == COLUMNS * (rows + 1) and t.tags.sort == st.sort .. tostring(st.desc)) then
+  local all = t and t.valid and t.children
+  if not (all and #all == COLUMNS * (rows + 1) and t.tags.sort == st.sort .. tostring(st.desc)) then
     if t and t.valid then t.destroy() end
+    st.rc = {}
     t = body.add({ type = "table", name = "fs_table", column_count = COLUMNS, draw_horizontal_line_after_headers = true,
       tags = { sort = st.sort .. tostring(st.desc) } })
     t.style.horizontal_spacing = 14
     add_heads(t, st)
     for _ = 1, rows do add_row(t) end
+    all = t.children
   end
-  local all = t.children
   local cells = {}
   for i = COLUMNS + 1, #all do cells[#cells + 1] = all[i] end
-  for i, unit in ipairs(res.units) do fill_row(cells, i, unit, db, now, st.minutes) end
+  st.rc = st.rc or {}
+  for i, unit in ipairs(res.units) do
+    st.rc[i] = st.rc[i] or {}
+    fill_row(cells, i, unit, db, now, st.minutes, st.rc[i])
+  end
 end
 
 local function render_totals(st, body)
@@ -296,7 +330,8 @@ local function add_item_row(t)
   bar.style.width = BAR_WIDTH
   bar.style.vertical_align = "center"
   for _, key in ipairs({ "working", "starved", "blocked", "other" }) do
-    local p = bar.add({ type = "progressbar", name = "fs_" .. key, value = 1 })
+    -- The parts ignore the mouse, so the bar's own tooltip shows: one write a refresh, not five.
+    local p = bar.add({ type = "progressbar", name = "fs_" .. key, value = 1, ignored_by_interaction = true })
     p.style.color = COLOR[key]
     p.style.bar_width = 12
     p.style.width = 0

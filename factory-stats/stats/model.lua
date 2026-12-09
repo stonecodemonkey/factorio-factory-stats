@@ -157,12 +157,14 @@ local function new_round(db)
   db.jitter = jitter
 end
 
--- The units to sample this tick. Each machine is sampled once per PERIOD ticks; with more
--- machines than cap * PERIOD, at most cap a tick, and each machine less often.
-function M.due_samples(db, cap)
+-- The units to sample this tick, and how many. Each machine is sampled once per PERIOD ticks;
+-- with more machines than cap * PERIOD, at most cap a tick, and each machine less often. out,
+-- if given, is a buffer to fill (entries past the count are stale: use the count).
+function M.due_samples(db, cap, out)
   local n = #db.list
-  local out = {}
-  if n == 0 then return out end
+  out = out or {}
+  local count = 0
+  if n == 0 then return out, 0 end
   -- Whole-number credit, in machines x ticks: exact, so no sample is lost to rounding.
   db.credit = db.credit + math.min(n, cap * M.PERIOD)
   local take = db.credit > 0 and math.floor(db.credit / M.PERIOD) or 0   -- credit is negative after a round's shift
@@ -178,9 +180,12 @@ function M.due_samples(db, cap)
     r.k = r.k + 1
     -- The list may have shrunk since the round began; a gone index is skipped.
     local unit = db.list[i]
-    if unit then out[#out + 1] = unit end
+    if unit then
+      count = count + 1
+      out[count] = unit
+    end
   end
-  return out
+  return out, count
 end
 
 -- The units whose crafts to read this tick: in list order, each once per CRAFTS_PERIOD.
@@ -219,7 +224,11 @@ end
 -- every sample made a sample cost several microseconds).
 function M.sample(db, unit, tick, state)
   local m = db.machines[unit]
-  if not m then return end
+  if m then M.sample_m(m, tick, state) end
+end
+
+-- The same, given the machine.
+function M.sample_m(m, tick, state)
   local span = m.last and math.min(tick - m.last, ring.BUCKET) or M.PERIOD
   m.h = m.h or ring.new()
   ring.add_sample(m.h, tick, state, span)

@@ -106,6 +106,7 @@ commands.add_command("fstats-data", "Development, read-only: writes the data lay
     timing = { left = 600, ticks = 0, player = cmd.player_index,
       data = helpers.create_profiler(true), gui = helpers.create_profiler(true),
       open = player and player.gui.screen.fs_window ~= nil }
+    collect.prof = { schedule = helpers.create_profiler(true), samples = helpers.create_profiler(true), crafts = helpers.create_profiler(true) }
     if player then player.print("Factory Stats: timing the data layer" .. (timing.open and " and the open window" or "") .. " for 10 s.") end
     return
   end
@@ -140,7 +141,11 @@ return {
       local player = game.get_player(t.player)
       put({ "", "Factory Stats, tick ", tostring(game.tick), ": ", tostring(#db.list), " machines; samples per tick at most ",
         tostring(collect.cap()), "; ", tostring(t.ticks), " ticks timed" })
+      local P = collect.prof
+      collect.prof = nil
+      for _, p in pairs(P) do p.divide(t.ticks) end
       put({ "", "Data layer, average a tick: ", t.data }, true)
+      put({ "", "  of which scheduling: ", P.schedule, "; status samples: ", P.samples, "; crafts reads: ", P.crafts }, true)
       put({ "", "Window, average a tick: ", t.gui, t.open and " (window open from the start)" or " (window closed at the start)" }, true)
       if player then
         single_runs(player)

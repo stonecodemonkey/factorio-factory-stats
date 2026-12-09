@@ -226,6 +226,12 @@ return {
     local rows = (#body.fs_table.children / 7) - 1
     out[#out + 1] = "rows " .. rows
     out[#out + 1] = "totals " .. serpent_like(body.fs_totals.caption)
+    -- The refresh writes only what changed: a minute later the Now cell must still update.
+    local function now_cell() return serpent_like(frame.fs_inside.fs_pane.fs_body.fs_table.children[7 + 3].caption) end
+    local before = now_cell()
+    step(3700)
+    local after = now_cell()
+    out[#out + 1] = "now cell " .. (before ~= after and "updated" or ("STUCK " .. before))
     -- Info on the starved machine (unit 2: status 3, item_ingredient_shortage).
     local infos = find(frame, function(el) return el.tags.fs == "info" end)
     local starved
@@ -345,7 +351,7 @@ def main():
             sys.exit(f"FAIL: data layer report lacks {must!r}")
     gui_text = fake.run_gui()
     print(gui_text)
-    for must in ("rows 5", "info {fs.info-is-short}", "fs.info-short-of", "starved now {fs.totals,3,", "petroleum users {fs.totals,1,", "items empty {fs.items-pick}", "items {fs.items-summary,", "used rows 3", "{fs.logi-id,7} 500 40 200 1", "{fs.logi-this-machine,7}", "machines again true", "rare used {fs.items-used-head,0,", "gas used {fs.items-used-head,1,", "rare machines {fs.none}", "closed"):
+    for must in ("rows 5", "now cell updated", "info {fs.info-is-short}", "fs.info-short-of", "starved now {fs.totals,3,", "petroleum users {fs.totals,1,", "items empty {fs.items-pick}", "items {fs.items-summary,", "used rows 3", "{fs.logi-id,7} 500 40 200 1", "{fs.logi-this-machine,7}", "machines again true", "rare used {fs.items-used-head,0,", "gas used {fs.items-used-head,1,", "rare machines {fs.none}", "closed"):
         if must not in gui_text:
             sys.exit(f"FAIL: window run lacks {must!r}")
     measure = fake.run_measure(dev)

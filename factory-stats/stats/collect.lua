@@ -114,17 +114,13 @@ function M.on_setting_changed(ev)
   if ev.setting == SETTING then cap_cache = nil end
 end
 
-local function sample(db, unit, tick, st)
-  local m = db.machines[unit]
-  if not m then return end
-  local e = m.e
-  if not e.valid then
-    model.remove(db, unit)
-    return
-  end
-  -- Status only: the recipe is read once a minute with the crafts (model.sample).
-  model.sample(db, unit, tick, st[e.status] or model.OTHER)
-end
+-- A reused buffer for the units due this tick (outside storage: filled afresh every tick).
+local due = {}
+local OTHER = model.OTHER
+local sample_m = model.sample_m
+
+-- Development only: profilers for the parts of the tick, set by /fstats-data measure.
+M.prof = nil
 
 -- Caches outside storage, rebuilt on demand: they hold only what the game would return anyway,
 -- so every client computes the same values. Recipe prototypes don't change in a running game;
@@ -248,8 +244,32 @@ function M.on_tick(ev)
   if db.scan[1] then scan_step(db) end
   local tick = ev.tick
   local st = states()
-  for _, unit in ipairs(model.due_samples(db, M.cap())) do sample(db, unit, tick, st) end
+  local P = M.prof
+  if P then P.schedule.restart() end
+  local units, n = model.due_samples(db, M.cap(), due)
+  if P then
+    P.schedule.stop()
+    P.samples.restart()
+  end
+  -- Status only: the recipe is read once a minute with the crafts (model.sample).
+  local machines = db.machines
+  for i = 1, n do
+    local m = machines[units[i]]
+    if m then
+      local e = m.e
+      if e.valid then
+        sample_m(m, tick, st[e.status] or OTHER)
+      else
+        model.remove(db, units[i])
+      end
+    end
+  end
+  if P then
+    P.samples.stop()
+    P.crafts.restart()
+  end
   for _, unit in ipairs(model.due_crafts(db)) do read_crafts(db, unit, tick) end
+  if P then P.crafts.stop() end
 end
 
 return M
