@@ -144,9 +144,9 @@ end
 local function add_row(t)
   local cell = t.add({ type = "flow", direction = "horizontal" })
   cell.style.vertical_align = "center"
-  cell.add({ type = "label", name = "name" }).style.minimal_width = 170
-  cell.add({ type = "button", name = "show", caption = { "fs.show" }, tooltip = { "fs.show-tooltip" }, style = "mini_button_aligned_to_text_vertically" })
-  cell.add({ type = "button", name = "info", caption = { "fs.info" }, tooltip = { "fs.info-tooltip" }, style = "mini_button_aligned_to_text_vertically" })
+  cell.add({ type = "label", name = "fs_name" }).style.minimal_width = 170
+  cell.add({ type = "button", name = "fs_show", caption = { "fs.show" }, tooltip = { "fs.show-tooltip" }, style = "mini_button_aligned_to_text_vertically" })
+  cell.add({ type = "button", name = "fs_info_button", caption = { "fs.info" }, tooltip = { "fs.info-tooltip" }, style = "mini_button_aligned_to_text_vertically" })
   t.add({ type = "label" }).style.minimal_width = 160
   t.add({ type = "label" }).style.minimal_width = 110
   t.add({ type = "label" })
@@ -155,7 +155,7 @@ local function add_row(t)
   bar.style.width = BAR_WIDTH
   bar.style.vertical_align = "center"
   for _, key in ipairs({ "working", "starved", "blocked", "other" }) do
-    local p = bar.add({ type = "progressbar", name = key, value = 1 })
+    local p = bar.add({ type = "progressbar", name = "fs_" .. key, value = 1 })
     p.style.color = COLOR[key]
     p.style.bar_width = 12
     p.style.width = 0
@@ -169,7 +169,7 @@ end
 local function set_bar(bar, f, tooltip)
   local used = 0
   for _, key in ipairs({ "working", "starved", "blocked", "other" }) do
-    local p = bar[key]
+    local p = bar["fs_" .. key]
     local w = math.min(math.floor((f[key] or 0) * BAR_WIDTH + 0.5), BAR_WIDTH - used)
     used = used + w
     p.visible = w > 0
@@ -184,17 +184,17 @@ local function fill_row(cells, i, unit, db, now, minutes)
   local first = cells[base + 1]
   local m = db.machines[unit]
   local tags = { fs = "show", unit = unit }
-  first.show.tags = tags
-  first.info.tags = { fs = "info", unit = unit }
+  first.fs_show.tags = tags
+  first.fs_info_button.tags = { fs = "info", unit = unit }
   if not (m and m.e and m.e.valid) then
-    first.name.caption = { "fs.gone" }
+    first.fs_name.caption = { "fs.gone" }
     for c = 2, COLUMNS do if cells[base + c].type == "label" then cells[base + c].caption = "" end end
     set_bar(cells[base + 5], {}, nil)
     return
   end
   local e = m.e
   local proto = prototypes.entity[m.name]
-  first.name.caption = { "", "[entity=" .. m.name .. "] ", proto and proto.localised_name or m.name,
+  first.fs_name.caption = { "", "[entity=" .. m.name .. "] ", proto and proto.localised_name or m.name,
     string.format(" (%d, %d)", math.floor(e.position.x), math.floor(e.position.y)) }
   local f = model.figures(m, now, minutes)
   local grey = not f.enough

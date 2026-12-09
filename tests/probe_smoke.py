@@ -100,7 +100,23 @@ local list = {
 }
 surface.find_entities_filtered = function() return list end
 
+-- The game refuses a child named like one of LuaGuiElement's properties or methods (found in
+-- game, Dec 8, 2026: a label named "name").
+local GUI_RESERVED = {}
+for _, k in ipairs({ "name", "type", "caption", "value", "style", "tags", "tooltip", "visible", "enabled", "children",
+  "children_names", "parent", "index", "add", "clear", "destroy", "valid", "text", "state", "items", "elem_value",
+  "location", "direction", "sprite", "number", "player_index", "gui", "owner", "mod", "anchor", "selected_index",
+  "drag_target", "auto_center", "focus", "position", "surface", "zoom", "entity", "resize_to_sprite", "badge_text",
+  "toggled", "elem_type", "elem_filters", "object_name", "word_wrap", "numeric", "locked", "help", "tabs",
+  "selected_tab_index", "column_count", "ignored_by_interaction", "raise_hover_events", "game_controller_interaction",
+  "show_percent_for_small_numbers", "allow_none_state", "horizontal_scroll_policy", "vertical_scroll_policy" }) do
+  GUI_RESERVED[k] = true
+end
+
 local function element(spec, parent)
+  if spec.name and GUI_RESERVED[spec.name] then
+    error('Invalid name "' .. spec.name .. '": LuaGuiElement contains a property or method with the same name.')
+  end
   local el = { valid = true, type = spec.type, name = spec.name, tags = spec.tags or {}, style = {}, children = {},
     caption = spec.caption, selected_index = spec.selected_index, items = spec.items, visible = true }
   el.add = function(s)
