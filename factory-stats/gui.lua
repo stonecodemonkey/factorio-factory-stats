@@ -97,12 +97,20 @@ end
 
 local function start_job(player, tick)
   local st = state(player)
-  st.job = views.new_job({
-    surface = st.surface, minutes = st.minutes, now_state = st.now_state, kind = st.kind,
-    recipe = st.recipe, ingredient = st.ingredient and st.ingredient.name, sort = st.sort, descending = st.desc,
-  })
-  st.job.now = tick
   st.next_refresh = tick + REFRESH
+  if st.tab == "items" then
+    if not st.item then
+      st.job = nil
+      return
+    end
+    st.job = views.new_items_job({ surface = st.surface, minutes = st.minutes, item = st.item })
+  else
+    st.job = views.new_job({
+      surface = st.surface, minutes = st.minutes, now_state = st.now_state, kind = st.kind,
+      recipe = st.recipe, ingredient = st.ingredient and st.ingredient.name, sort = st.sort, descending = st.desc,
+    })
+  end
+  st.job.now = tick
 end
 
 ---------------------------------------------------------------------------
@@ -179,6 +187,16 @@ local function set_bar(bar, f, tooltip)
   bar.tooltip = tooltip or ""
 end
 
+local function machine_caption(m)
+  local proto = prototypes.entity[m.name]
+  return { "", "[entity=" .. m.name .. "] ", proto and proto.localised_name or m.name,
+    string.format(" (%d, %d)", math.floor(m.e.position.x), math.floor(m.e.position.y)) }
+end
+
+local function bar_tooltip(f)
+  return { "fs.bar-tooltip", pct(f.working), pct(f.starved), pct(f.blocked), pct(f.other), pct(f.down), tostring(f.samples) }
+end
+
 local function fill_row(cells, i, unit, db, now, minutes)
   local base = (i - 1) * COLUMNS
   local first = cells[base + 1]
@@ -192,10 +210,7 @@ local function fill_row(cells, i, unit, db, now, minutes)
     set_bar(cells[base + 5], {}, nil)
     return
   end
-  local e = m.e
-  local proto = prototypes.entity[m.name]
-  first.fs_name.caption = { "", "[entity=" .. m.name .. "] ", proto and proto.localised_name or m.name,
-    string.format(" (%d, %d)", math.floor(e.position.x), math.floor(e.position.y)) }
+  first.fs_name.caption = machine_caption(m)
   local f = model.figures(m, now, minutes)
   local grey = not f.enough
   cells[base + 2].caption = m.recipe == nil and { "fs.not-read-yet" } or recipe_text(m.recipe or nil)
@@ -204,8 +219,7 @@ local function fill_row(cells, i, unit, db, now, minutes)
   now_cell.caption = s and { "", { "fs.state-" .. s }, " ", duration(now - (m.since or now)) } or { "fs.not-sampled" }
   now_cell.style.font_color = s and (COLOR[s] or COLOR.grey) or COLOR.grey
   cells[base + 4].caption = pct(f.availability)
-  local tip = { "fs.bar-tooltip", pct(f.working), pct(f.starved), pct(f.blocked), pct(f.other), pct(f.down), tostring(f.samples) }
-  set_bar(cells[base + 5], f, tip)
+  set_bar(cells[base + 5], f, bar_tooltip(f))
   cells[base + 6].caption = pct(f.performance)
   cells[base + 7].caption = rate(f.crafts_per_min)
   for _, c in ipairs({ 4, 6, 7 }) do cells[base + c].style.font_color = grey and COLOR.grey or { 1, 1, 1 } end
@@ -249,6 +263,207 @@ local function render_totals(st, body)
     l.caption = { "fs.totals", tostring(res.count), tostring(#res.units), pct(f.availability), pct(f.working), pct(f.starved),
       pct(f.blocked), pct(f.performance), rate(f.crafts_per_min) }
   end
+end
+
+---------------------------------------------------------------------------
+-- The Items tab (spec section 6.2): consumers, makers and logistics for one item or fluid
+---------------------------------------------------------------------------
+local ITEM_COLUMNS = 5
+
+local function item_icon(item)
+  if item.type == "fluid" then return "[fluid=" .. item.name .. "]" end
+  if (item.quality or "normal") == "normal" then return "[item=" .. item.name .. "]" end
+  return "[item=" .. item.name .. ",quality=" .. item.quality .. "]"
+end
+
+local function item_caption(item)
+  local p = item.type == "fluid" and prototypes.fluid[item.name] or prototypes.item[item.name]
+  return { "", item_icon(item), " ", p and p.localised_name or item.name }
+end
+
+local function add_item_row(t)
+  local cell = t.add({ type = "flow", direction = "horizontal" })
+  cell.style.vertical_align = "center"
+  cell.add({ type = "label", name = "fs_name" }).style.minimal_width = 170
+  cell.add({ type = "button", name = "fs_show", caption = { "fs.show" }, tooltip = { "fs.show-tooltip" }, style = "mini_button_aligned_to_text_vertically" })
+  cell.add({ type = "button", name = "fs_info_button", caption = { "fs.info" }, tooltip = { "fs.info-tooltip" }, style = "mini_button_aligned_to_text_vertically" })
+  t.add({ type = "label" }).style.minimal_width = 160
+  t.add({ type = "label" }).style.minimal_width = 70
+  t.add({ type = "label" }).style.minimal_width = 50
+  local bar = t.add({ type = "flow", direction = "horizontal" })
+  bar.style.horizontal_spacing = 0
+  bar.style.width = BAR_WIDTH
+  bar.style.vertical_align = "center"
+  for _, key in ipairs({ "working", "starved", "blocked", "other" }) do
+    local p = bar.add({ type = "progressbar", name = "fs_" .. key, value = 1 })
+    p.style.color = COLOR[key]
+    p.style.bar_width = 12
+    p.style.width = 0
+    p.visible = false
+  end
+end
+
+-- One side's table (consumers or makers), updated in place while its row count stays.
+local function render_side(parent, name, side, rate_key, db, now, minutes)
+  local t = parent[name]
+  local rows = #side.rows
+  if not (t and t.valid and #t.children == ITEM_COLUMNS * (rows + 1)) then
+    if t and t.valid then t.destroy() end
+    t = parent.add({ type = "table", name = name, column_count = ITEM_COLUMNS, draw_horizontal_line_after_headers = true })
+    t.style.horizontal_spacing = 14
+    label(t, { "fs.col-machine" }, "bold_label")
+    label(t, { "fs.col-recipe" }, "bold_label")
+    label(t, { rate_key }, "bold_label").tooltip = { rate_key .. "-tooltip" }
+    label(t, { "fs.col-share" }, "bold_label").tooltip = { "fs.col-share-tooltip" }
+    local f = t.add({ type = "flow", direction = "horizontal" })
+    f.style.horizontal_spacing = 6
+    for _, key in ipairs({ "working", "starved", "blocked" }) do
+      label(f, { "fs.col-" .. key }, "bold_label").style.font_color = COLOR[key]
+    end
+    for _ = 1, rows do add_item_row(t) end
+  end
+  local all = t.children
+  for i, row in ipairs(side.rows) do
+    local base = i * ITEM_COLUMNS
+    local unit, r = row[1], row[2]
+    local first = all[base + 1]
+    first.fs_show.tags = { fs = "show", unit = unit }
+    first.fs_info_button.tags = { fs = "info", unit = unit }
+    local m = db.machines[unit]
+    if m and m.e and m.e.valid then
+      first.fs_name.caption = machine_caption(m)
+      all[base + 2].caption = recipe_text(m.recipe or nil)
+      local f = model.figures(m, now, minutes)
+      local grey = not f.enough
+      all[base + 3].caption = rate(r)
+      all[base + 4].caption = side.rate > 0 and pct(r / side.rate) or "–"
+      for c = 3, 4 do all[base + c].style.font_color = grey and COLOR.grey or { 1, 1, 1 } end
+      all[base + 3].tooltip = grey and { "fs.few-samples", tostring(f.samples) } or ""
+      set_bar(all[base + 5], f, bar_tooltip(f))
+    else
+      first.fs_name.caption = { "fs.gone" }
+      for c = 2, 4 do all[base + c].caption = "" end
+      set_bar(all[base + 5], {}, nil)
+    end
+  end
+end
+
+-- Logistics, for items only (spec 6.2): each of the force's networks on the surface that holds
+-- or requests the item. Read once per refresh while the Items tab is open.
+local function same_quality(q, want)
+  return q == nil or (type(q) == "string" and q or q.name) == want
+end
+
+function M.read_logistics(force, surface_index, item, from)
+  if not (item and item.type == "item") then return nil end
+  local surface = game.surfaces[surface_index]
+  if not surface then return {} end
+  local quality = item.quality or "normal"
+  local want = { name = item.name, quality = quality }
+  local first_id
+  local m = from and collect.db().machines[from]
+  if m and m.e and m.e.valid and m.e.surface.index == surface_index then
+    local net = surface.find_logistic_network_by_position(m.e.position, m.e.force)
+    first_id = net and net.network_id
+  end
+  local out = {}
+  local nets = force.logistic_networks[surface.name] or {}
+  for _, net in pairs(nets) do
+    local row = { id = net.network_id, available = net.get_item_count(want), flight = 0, requested = 0, chests = 0 }
+    for _, e in pairs(net.requesters) do
+      if e.type == "logistic-container" then
+        local point = e.get_logistic_point(defines.logistic_member_index.logistic_container)
+        if point and (point.mode == defines.logistic_mode.requester or point.mode == defines.logistic_mode.buffer) then
+          local asked = 0
+          for _, f in pairs(point.filters or {}) do
+            if f.name == item.name and same_quality(f.quality, quality) and (f.count or 0) > 0 then asked = asked + f.count end
+          end
+          if asked > 0 then
+            row.requested = row.requested + asked
+            row.chests = row.chests + 1
+          end
+          for _, d in pairs(point.targeted_items_deliver or {}) do
+            if d.name == item.name and same_quality(d.quality, quality) then row.flight = row.flight + d.count end
+          end
+        end
+      end
+    end
+    local cell = net.cells[1]
+    local owner = cell and cell.owner
+    if owner and owner.valid then row.x, row.y = owner.position.x, owner.position.y end
+    row.mine = row.id == first_id
+    if row.available > 0 or row.requested > 0 or row.flight > 0 or row.mine then out[#out + 1] = row end
+  end
+  table.sort(out, function(a, b)
+    if a.mine ~= b.mine then return a.mine end
+    if a.requested ~= b.requested then return a.requested > b.requested end
+    if a.available ~= b.available then return a.available > b.available end
+    return a.id < b.id
+  end)
+  return out
+end
+
+local function render_logistics(parent, st)
+  local old = parent.fs_logistics
+  if old and old.valid then old.destroy() end
+  local rows = st.logistics
+  if not rows then return end
+  local flow = parent.add({ type = "flow", name = "fs_logistics", direction = "vertical" })
+  label(flow, { "fs.logistics-head" }, "caption_label")
+  if #rows == 0 then
+    label(flow, { "fs.logistics-none" })
+    return
+  end
+  local t = flow.add({ type = "table", column_count = 5, draw_horizontal_line_after_headers = true })
+  t.style.horizontal_spacing = 16
+  for _, h in ipairs({ "network", "available", "flight", "requested", "chests" }) do
+    label(t, { "fs.logi-" .. h }, "bold_label").tooltip = { "fs.logi-" .. h .. "-tooltip" }
+  end
+  for _, r in ipairs(rows) do
+    local cell = t.add({ type = "flow", direction = "horizontal" })
+    cell.style.vertical_align = "center"
+    label(cell, r.mine and { "fs.logi-this-machine", tostring(r.id) } or { "fs.logi-id", tostring(r.id) })
+    if r.x then
+      cell.add({ type = "button", caption = { "fs.show" }, tooltip = { "fs.logi-show-tooltip" }, style = "mini_button_aligned_to_text_vertically",
+        tags = { fs = "show-at", x = r.x, y = r.y, surface = st.surface } })
+    end
+    label(t, tostring(r.available))
+    label(t, tostring(r.flight))
+    label(t, tostring(r.requested))
+    label(t, tostring(r.chests))
+  end
+end
+
+local function render_items(player, st, body)
+  local l = body.fs_totals
+  if not st.item then
+    l.caption = { "fs.items-pick" }
+    return
+  end
+  local res = st.items_result
+  if not res then
+    l.caption = { "", item_caption(st.item), "  ", { "fs.working-out" } }
+    return
+  end
+  l.caption = { "fs.items-summary", item_caption(st.item), rate(res.used.rate), tostring(res.used.count), rate(res.made.rate),
+    tostring(res.made.count) }
+  -- One flow per section, made once, so a table built again stays in its place.
+  local box = body.fs_items
+  if not (box and box.valid) then
+    box = body.add({ type = "flow", name = "fs_items", direction = "vertical" })
+    box.style.vertical_spacing = 12
+    for _, name in ipairs({ "fs_used_box", "fs_made_box", "fs_logistics_box" }) do
+      local f = box.add({ type = "flow", name = name, direction = "vertical" })
+      f.style.vertical_spacing = 4
+      if name ~= "fs_logistics_box" then f.add({ type = "label", name = "fs_head", style = "caption_label" }) end
+    end
+  end
+  local db = collect.db()
+  box.fs_used_box.fs_head.caption = { "fs.items-used-head", tostring(res.used.count), rate(res.used.rate), tostring(#res.used.rows) }
+  render_side(box.fs_used_box, "fs_side", res.used, "fs.col-used", db, res.now, st.minutes)
+  box.fs_made_box.fs_head.caption = { "fs.items-made-head", tostring(res.made.count), rate(res.made.rate), tostring(#res.made.rows) }
+  render_side(box.fs_made_box, "fs_side", res.made, "fs.col-made", db, res.now, st.minutes)
+  render_logistics(box.fs_logistics_box, st)
 end
 
 ---------------------------------------------------------------------------
@@ -339,7 +554,11 @@ local function render_info(player, st, body)
       icon = quality == "normal" and ("[item=" .. ing.name .. "] ") or ("[item=" .. ing.name .. ",quality=" .. quality .. "] ")
     end
     local p = ing.type == "fluid" and prototypes.fluid[ing.name] or prototypes.item[ing.name]
-    label(t, { "", icon, p and p.localised_name or ing.name })
+    -- A click opens the Items tab for it, with this machine's network first.
+    local link = label(t, { "", icon, p and p.localised_name or ing.name })
+    link.tooltip = { "fs.info-ingredient-tooltip" }
+    link.tags = { fs = "item", item_type = ing.type, item_name = ing.name,
+      quality = ing.type == "fluid" and nil or quality, unit = st.selected }
     label(t, ing.type == "fluid" and string.format("%.1f", held) or tostring(held))
     label(t, rate(ing.amount))
     label(t, f.crafts_per_min and rate(ing.amount * f.crafts_per_min) or "–")
@@ -389,6 +608,13 @@ local function toolbar(player, parent)
   local bar = parent.add({ type = "flow", direction = "horizontal" })
   bar.style.vertical_align = "center"
   bar.style.horizontal_spacing = 12
+  local tabs = bar.add({ type = "flow", direction = "horizontal" })
+  tabs.style.horizontal_spacing = 0
+  for _, tab in ipairs({ "machines", "items" }) do
+    local b = tabs.add({ type = "button", caption = { "fs.tab-" .. tab }, tooltip = { "fs.tab-" .. tab .. "-tooltip" },
+      tags = { fs = "tab", tab = tab } })
+    b.toggled = (st.tab or "machines") == tab
+  end
   local items, selected = {}, 1
   st.surfaces = {}
   for i, s in ipairs(surfaces_list()) do
@@ -401,6 +627,12 @@ local function toolbar(player, parent)
   bar.add({ type = "drop-down", items = { { "fs.window-5" }, { "fs.window-60" } }, selected_index = st.minutes == 5 and 1 or 2,
     tooltip = { "fs.window-tooltip" }, tags = { fs = "minutes" } })
 
+  if st.tab == "items" then
+    label(bar, { "fs.items-item" })
+    local pick = bar.add({ type = "choose-elem-button", elem_type = "signal", tooltip = { "fs.items-item-tooltip" }, tags = { fs = "item-pick" } })
+    if st.item then pick.elem_value = { type = st.item.type, name = st.item.name, quality = st.item.quality } end
+    return
+  end
   label(bar, { "fs.filter" })
   local states = { { "fs.state-any" } }
   for i, key in ipairs(STATE_KEYS) do states[i + 1] = { "fs.state-" .. key } end
@@ -428,6 +660,11 @@ function M.render(player)
   local body = body_of(player)
   if not body then return end
   local st = state(player)
+  if st.tab == "items" then
+    render_items(player, st, body)
+    render_info(player, st, body)
+    return
+  end
   render_totals(st, body)
   render_info(player, st, body)
   render_table(player, st, body)
@@ -468,8 +705,17 @@ function M.open(player)
   player.set_shortcut_toggled(M.SHORTCUT, true)
   -- A new list for these filters; the old one, if any, shows until it is ready.
   if st.result and st.result.key ~= M.key(st) then st.result = nil end
+  if st.items_result and st.items_result.key ~= M.items_key(st) then
+    st.items_result = nil
+    st.logistics = nil
+  end
   start_job(player, game.tick)
   M.render(player)
+end
+
+function M.items_key(st)
+  local item = st.item
+  return table.concat({ st.surface, st.minutes, item and item.type or "", item and item.name or "", item and item.quality or "" }, "|")
 end
 
 -- What the shown result was worked out for; a filter change makes a new one.
@@ -509,6 +755,16 @@ local function show(player, unit)
   pcall(function() if player.zoom < SHOW_ZOOM then player.zoom = SHOW_ZOOM end end)
 end
 
+-- Show at a place (a logistic network's first cell).
+local function show_at(player, surface_index, x, y)
+  local surface = game.surfaces[surface_index]
+  if not surface then return end
+  pcall(function()
+    player.set_controller({ type = defines.controllers.remote, position = { x = x, y = y }, surface = surface })
+  end)
+  pcall(function() if player.zoom < SHOW_ZOOM then player.zoom = SHOW_ZOOM end end)
+end
+
 ---------------------------------------------------------------------------
 -- Events (registered in control.lua)
 ---------------------------------------------------------------------------
@@ -528,6 +784,21 @@ function M.on_click(e)
     M.close(player)
   elseif action == "show" then
     show(player, el.tags.unit)
+  elseif action == "show-at" then
+    show_at(player, el.tags.surface, el.tags.x, el.tags.y)
+  elseif action == "tab" then
+    if (st.tab or "machines") ~= el.tags.tab then
+      st.tab = el.tags.tab
+      rebuild(player)
+    else
+      el.toggled = true
+    end
+  elseif action == "item" then
+    -- From an ingredient in Info: the Items tab for it, this machine's network first.
+    st.tab = "items"
+    st.item = { type = el.tags.item_type, name = el.tags.item_name, quality = el.tags.quality }
+    st.from = el.tags.unit
+    rebuild(player)
   elseif action == "info" then
     st.selected = (st.selected ~= el.tags.unit) and el.tags.unit or nil
     local body = body_of(player)
@@ -592,6 +863,18 @@ function M.on_elem_changed(e)
       v = nil
     end
     st.ingredient = v and { type = v.type or "item", name = v.name } or nil
+  elseif what == "item-pick" then
+    if v and v.type ~= nil and v.type ~= "item" and v.type ~= "fluid" then
+      el.elem_value = nil
+      v = nil
+    end
+    local quality = v and (v.type or "item") == "item" and (v.quality or "normal") or nil
+    st.item = v and { type = v.type or "item", name = v.name, quality = quality } or nil
+    st.from = nil
+    st.items_result = nil
+    st.logistics = nil
+    rebuild(player)
+    return
   else
     return
   end
@@ -631,7 +914,15 @@ function M.on_tick(e)
         st.job = nil
       else
         local db = collect.db()
-        if views.step(db, st.job, st.job.now, uses) then
+        if st.job.items then
+          if views.step_items(db, st.job, st.job.now, collect.recipe_io) then
+            local used, made = views.finish_items(st.job)
+            st.items_result = { used = used, made = made, now = st.job.now, key = M.items_key(st) }
+            st.job = nil
+            st.logistics = M.read_logistics(player.force, st.surface, st.item, st.from)
+            M.render(player)
+          end
+        elseif views.step(db, st.job, st.job.now, uses) then
           local units, count, totals = views.finish(st.job)
           st.result = { units = units, count = count, totals = totals, now = st.job.now, key = M.key(st) }
           st.job = nil

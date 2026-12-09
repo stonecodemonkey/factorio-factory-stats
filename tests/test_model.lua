@@ -312,6 +312,65 @@ do
 end
 
 ---------------------------------------------------------------------------
+-- views: the Items tab's consumers and makers
+---------------------------------------------------------------------------
+do
+  local views = require("stats/views")
+  -- Surface 1: units 1-10 make gears (2 plates each) at u crafts a minute; 11-12 smelt plates
+  -- at 30 a minute with +50% productivity; 13 makes gears at rare quality; 14 makes plastic
+  -- (petroleum gas 20 a craft); 15 is kovarex (40 U-235 in, 41 out, 40 ignored by
+  -- productivity) at 1 a minute and +10%; 16 is on surface 2.
+  local IO = {
+    ["iron-gear-wheel"] = { ["item/iron-plate"] = { used = 2 }, ["item/iron-gear-wheel"] = { made = 1 } },
+    ["iron-plate"] = { ["item/iron-ore"] = { used = 1 }, ["item/iron-plate"] = { made = 1 } },
+    ["plastic-bar"] = { ["fluid/petroleum-gas"] = { used = 20 }, ["item/coal"] = { used = 1 }, ["item/plastic-bar"] = { made = 2 } },
+    ["kovarex"] = { ["item/u235"] = { used = 40, made = 41, ignored = 40 }, ["item/u238"] = { used = 5 } },
+  }
+  local function io(name) return IO[name] or {} end
+  local db = model.new(0)
+  local now = 3600 * 10
+  local function machine(u, surface, recipe, per_min, prod)
+    model.add(db, { unit = u, surface = surface, name = "am" }, 0)
+    for k = 1, 100 do model.sample(db, u, now - (100 - k) * 30, W) end
+    local finished = per_min * (1 + prod) * 2   -- over the 2 minutes between the reads
+    model.crafts(db, u, now - 7200, recipe, 0, 1, prod, 1)
+    model.crafts(db, u, now, recipe, finished, 1, prod, 1)
+  end
+  for u = 1, 10 do machine(u, 1, "iron-gear-wheel@normal", u, 0) end
+  machine(11, 1, "iron-plate@normal", 30, 0.5)
+  machine(12, 1, "iron-plate@normal", 30, 0.5)
+  machine(13, 1, "iron-gear-wheel@rare", 100, 0)
+  machine(14, 1, "plastic-bar@normal", 6, 0)
+  machine(15, 1, "kovarex@normal", 1, 0.1)
+  machine(16, 2, "iron-gear-wheel@normal", 100, 0)
+  local function rel(name, got, want) near(name, got, want, want * 1e-3) end
+  local function run(item)
+    local job = views.new_items_job({ surface = 1, minutes = 60, item = item })
+    repeat until views.step_items(db, job, now, io)
+    return views.finish_items(job)
+  end
+  local used, made = run({ type = "item", name = "iron-plate", quality = "normal" })
+  eq("items: plate consumers (normal gears only, this surface)", used.count, 10)
+  rel("items: plates used a minute (2 x 55)", used.rate, 110)
+  eq("items: largest consumer first", used.rows[1][1], 10)
+  rel("items: its rate", used.rows[1][2], 20)
+  eq("items: plate makers", made.count, 2)
+  rel("items: plates made, productivity's bonus included (2 x 30 x 1.5)", made.rate, 90)
+  near("items: makers' working share", made.totals.working, 1, 1e-9)
+  local rare = run({ type = "item", name = "iron-plate", quality = "rare" })
+  eq("items: rare plates used by the rare gear machine", rare.count, 1)
+  rel("items: its rate", rare.rate, 200)
+  local gas = run({ type = "fluid", name = "petroleum-gas" })
+  rel("items: fluids have no quality", gas.rate, 120)
+  local u_used, u_made = run({ type = "item", name = "u235", quality = "normal" })
+  rel("items: kovarex uses 40 a craft", u_used.rate, 40)
+  -- 1 normal craft + 0.1 bonus: 41 + 0.1 x (41 - 40) = 41.1.
+  rel("items: kovarex makes 41.1, productivity only on the extra one", u_made.rate, 41.1)
+  local none_used, none_made = run({ type = "item", name = "copper-plate", quality = "normal" })
+  eq("items: nothing uses copper", none_used.count + none_made.count, 0)
+end
+
+---------------------------------------------------------------------------
 -- Memory: 10,000 machines with a full hour
 ---------------------------------------------------------------------------
 do

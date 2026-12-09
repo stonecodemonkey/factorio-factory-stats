@@ -42,6 +42,8 @@ defines = {
   relative_gui_position = { right = 1 },
   target_type = { entity = 1 },
   controllers = { remote = 1 },
+  logistic_member_index = { logistic_container = 1 },
+  logistic_mode = { requester = 1, buffer = 2, storage = 3 },
 }
 prototypes = {
   recipe = {},
@@ -54,7 +56,7 @@ settings = { global = {} }
 commands = { add_command = function(name, help, fn) cmds[name] = fn end }
 
 local function recipe(name, ings, energy)
-  local r = { name = name, ingredients = ings, energy = energy, products = { { amount = 1 } } }
+  local r = { name = name, ingredients = ings, energy = energy, products = { { type = "item", name = name, amount = 1, independent_probability = 1 } } }
   prototypes.recipe[name] = r
   return r
 end
@@ -137,7 +139,18 @@ local function element(spec, parent)
   end })
 end
 local players = {}
-local player = { index = 1, valid = true, force = { name = "player", recipes = {} }, opened = nil, opened_gui_type = 0 }
+-- One logistic network: 500 plates available, a requester chest asking 200 with 40 on the way,
+-- and a character's point (not a chest) that the Items tab must leave out.
+local chest = { valid = true, type = "logistic-container", get_logistic_point = function(i)
+  return { mode = 1, filters = { { name = "iron-plate", quality = "normal", count = 200 } },
+    targeted_items_deliver = { { name = "iron-plate", quality = "normal", count = 40 } } }
+end }
+local character = { valid = true, type = "character", get_logistic_point = function() error("not a chest") end }
+local net = { network_id = 7, requesters = { chest, character },
+  cells = { { owner = { valid = true, position = { x = 10, y = 20 } } } },
+  get_item_count = function(item) return item.name == "iron-plate" and 500 or 0 end }
+surface.find_logistic_network_by_position = function() return net end
+local player = { index = 1, valid = true, force = { name = "player", recipes = {}, logistic_networks = { nauvis = { net } } }, opened = nil, opened_gui_type = 0 }
 player.print = function(s) print("print: " .. tostring(s)) end
 player.surface = surface
 player.connected = true
@@ -236,6 +249,40 @@ return {
     step(2)
     frame = player.gui.screen.fs_window
     out[#out + 1] = "petroleum users " .. serpent_like(frame.fs_inside.fs_pane.fs_body.fs_totals.caption)
+    -- The Items tab: pick iron plates, then arrive from an ingredient in Info.
+    local tab = find(frame, function(el) return el.tags.fs == "tab" and el.tags.tab == "items" end)[1]
+    gui.on_click({ element = tab, player_index = 1 })
+    frame = player.gui.screen.fs_window
+    out[#out + 1] = "items empty " .. serpent_like(frame.fs_inside.fs_pane.fs_body.fs_totals.caption)
+    local pick = find(frame, function(el) return el.tags.fs == "item-pick" end)[1]
+    pick.elem_value = { name = "iron-plate", quality = "normal" }
+    gui.on_elem_changed({ element = pick, player_index = 1 })
+    step(2)
+    frame = player.gui.screen.fs_window
+    local ib = frame.fs_inside.fs_pane.fs_body
+    out[#out + 1] = "items " .. serpent_like(ib.fs_totals.caption)
+    out[#out + 1] = "used head " .. serpent_like(ib.fs_items.fs_used_box.fs_head.caption)
+    out[#out + 1] = "used rows " .. ((#ib.fs_items.fs_used_box.fs_side.children / 5) - 1)
+    local logi = find(ib.fs_items.fs_logistics_box, function(el) return el.type == "label" end)
+    local texts = {}
+    for _, l in ipairs(logi) do texts[#texts + 1] = serpent_like(l.caption) end
+    out[#out + 1] = "logistics " .. table.concat(texts, " ")
+    local info = find(frame, function(el) return el.tags.fs == "info" and el.tags.unit == 2 end)[1]
+    gui.on_click({ element = info, player_index = 1 })
+    local link = find(frame, function(el) return el.tags.fs == "item" end)[1]
+    assert(link, "no ingredient link in Info")
+    gui.on_click({ element = link, player_index = 1 })
+    step(2)
+    frame = player.gui.screen.fs_window
+    logi = find(frame.fs_inside.fs_pane.fs_body.fs_items.fs_logistics_box, function(el) return el.type == "label" end)
+    texts = {}
+    for _, l in ipairs(logi) do texts[#texts + 1] = serpent_like(l.caption) end
+    out[#out + 1] = "from info " .. table.concat(texts, " ")
+    local back = find(frame, function(el) return el.tags.fs == "tab" and el.tags.tab == "machines" end)[1]
+    gui.on_click({ element = back, player_index = 1 })
+    step(2)
+    frame = player.gui.screen.fs_window
+    out[#out + 1] = "machines again " .. tostring(frame.fs_inside.fs_pane.fs_body.fs_table ~= nil)
     step(400)
     gui.on_closed({ element = frame, player_index = 1 })
     assert(not player.gui.screen.fs_window and not player.toggled, "window not closed")
@@ -268,7 +315,7 @@ def main():
             sys.exit(f"FAIL: data layer report lacks {must!r}")
     gui_text = fake.run_gui()
     print(gui_text)
-    for must in ("rows 5", "info {fs.info-is-short}", "fs.info-short-of", "starved now {fs.totals,3,", "petroleum users {fs.totals,1,", "closed"):
+    for must in ("rows 5", "info {fs.info-is-short}", "fs.info-short-of", "starved now {fs.totals,3,", "petroleum users {fs.totals,1,", "items empty {fs.items-pick}", "items {fs.items-summary,", "used rows 3", "{fs.logi-id,7} 500 40 200 1", "{fs.logi-this-machine,7}", "machines again true", "closed"):
         if must not in gui_text:
             sys.exit(f"FAIL: window run lacks {must!r}")
     print("OK: the probe ran to its report, the data layer ran for 20 minutes, and the window worked")

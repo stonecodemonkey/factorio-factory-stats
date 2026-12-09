@@ -155,6 +155,42 @@ local function research_bonus(force, name)
   return b
 end
 
+-- recipe name -> { ["item/name"] = { used, made, ignored } } for the Items tab (views.step_items).
+local io_cache = {}   -- outside storage, like proto_cache
+local function product_amount(p)
+  -- 2.1: a product comes out with its independent probability, times its slice of a shared
+  -- roll (uranium processing's U-235 is min 0, max 0.007), plus extra_count_fraction.
+  local amount = p.amount or ((p.amount_min or 0) + (p.amount_max or 0)) / 2
+  local chance = p.independent_probability or p.probability or 1
+  local shared = p.shared_probability
+  if type(shared) == "table" and shared.max then chance = chance * (shared.max - (shared.min or 0)) end
+  return amount * chance + (p.extra_count_fraction or 0)
+end
+function M.recipe_io(recipe)
+  local io = io_cache[recipe]
+  if not io then
+    io = {}
+    local p = prototypes.recipe[recipe]
+    if p then
+      for _, ing in pairs(p.ingredients) do
+        local k = ing.type .. "/" .. ing.name
+        io[k] = io[k] or {}
+        io[k].used = (io[k].used or 0) + ing.amount
+      end
+      for _, prod in pairs(p.products) do
+        if prod.type == "item" or prod.type == "fluid" then
+          local k = prod.type .. "/" .. prod.name
+          io[k] = io[k] or {}
+          io[k].made = (io[k].made or 0) + product_amount(prod)
+          io[k].ignored = (io[k].ignored or 0) + (prod.ignored_by_productivity or 0)
+        end
+      end
+    end
+    io_cache[recipe] = io
+  end
+  return io
+end
+
 function M.forget_research()
   research_cache = {}
 end

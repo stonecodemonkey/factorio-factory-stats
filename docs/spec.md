@@ -157,6 +157,14 @@ Pick one item or fluid, with its quality, or arrive from an ingredient in a mach
 
 Matching requester chests to the machines they feed (by following inserters) is later (section 12).
 
+As built (milestone 3, Dec 9, 2026):
+
+- A **Machines / Items** switch in the toolbar. The Items tab's picker is a signal picker (item or fluid, with quality); clicking an ingredient's name in a machine's Info opens the Items tab for it, with that machine's logistic network first.
+- The consumers and makers are worked out as a job, 300 machines a tick, like the Machines tab, and refreshed every 5 s; each side shows its first 50 rows.
+- **Used** is the ingredient's amount × normal crafts. **Made** is the product's expected amount (amount, or the mean of `amount_min` and `amount_max`, × `independent_probability` × its slice of `shared_probability`, + `extra_count_fraction`) × every finished craft, less the part `ignored_by_productivity` on the bonus crafts (kovarex: 41 a craft, 40 ignored, so +10% gives 41.1).
+- An item ingredient or product has the recipe's quality; a fluid has none. Products that quality modules make at a higher quality, and 2.1's `quality_change` on a product (no vanilla recipe uses it, 2.1.25 dump), are not followed.
+- **Logistics:** each of the player's force's networks on the surface that holds, requests or brings the item: available (`get_item_count`, the whole network: storage, providers and buffers), on the way (`targeted_items_deliver` of requester and buffer chests), requested (their filters' counts for the item, any quality or the same) and the number of chests asking. Only `logistic-container` entities count, so characters, vehicles and silos are left out. Ordered: the machine's network (arriving from Info), then the most requested. Read once per refresh while the tab is open; its cost is measured in milestone 4.
+
 ## 7. Cost
 
 There are no events for status changes, so the data layer polls. It is built to cost little whether or not anyone looks:
@@ -211,7 +219,7 @@ Adapted under the same MIT licence:
 | 0 | Probe, read-only in the user's own save: statuses per machine kind; `products_finished` with productivity; a furnace's recipe when idle; input inventories and fluid storages; read costs; the relative GUI anchors; the keybinding | **Done, Dec 8, 2026:** two runs, section 4a. Carried to milestone 1: reading the recipe research productivity bonus |
 | 1 | Data layer and unit tests | Tests pass; the scenes' figures match their known answers. **Done, Dec 8, 2026:** 45 tests pass. The eight scenes match after 10 minutes (120 samples each): the fed machines' working shares within sampling error (51% for 48%, 61% for 60%, 73% for 80%), crafts per minute exact (72.0, 36.0, 6.0), and the research productivity bonus read correctly. In the user's save the data layer holds 7,095 machines in about 3 MB serialized and costs **0.111 ms a tick** (target 0.1, for milestone 4). Found on the way: a shuffled visiting order cost cache misses (list order now); reading the recipe every sample was the main cost (once a minute now); a power-of-two LCG's low bits locked samples to a 10 s cycle (Park-Miller now); an idle assembler with items in its output reports `full_output` |
 | 2 | Window and shortcut; the Machines tab with filters, Show and Info | The scenes' starved and blocked machines are found; Info names what a starved one is short of |
-| 3 | The Items tab: consumers, makers and logistics | Values match the scenes |
+| 3 | The Items tab: consumers, makers and logistics | Values match the scenes. **Written, Dec 9, 2026:** 71 tests pass; the window's dry run covers the tab, the picker, the Info link and the logistics read. The scenes gained a roboport, a storage chest with 500 iron plates and a requester chest asking for 200, and `/fstats-scenes report` now lists the Items tab's figures for iron plates, gears, steel and petroleum gas beside the expected ones. Waits for the user's check in game |
 | 4 | Cost measured at 10,000 machines; release 1.0 | Targets in section 7 met; then the user uses it in their own builds before any release |
 
 ## 12. Open questions and later

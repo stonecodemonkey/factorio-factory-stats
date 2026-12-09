@@ -13,6 +13,8 @@
 local collect = require("stats/collect")
 local model = require("stats/model")
 local report = require("stats/report")
+local views = require("stats/views")
+local gui = require("gui")
 
 local M = {}
 
@@ -71,7 +73,7 @@ local function build(player)
 
   local x0 = math.floor(player.position.x) + 6
   local y0 = math.floor(player.position.y) - 4
-  local area = { { x0 - 2, y0 - 4 }, { x0 + 6 * #SCENES + 30, y0 + 8 } }
+  local area = { { x0 - 2, y0 - 12 }, { x0 + 6 * #SCENES + 30, y0 + 8 } }
   for _, e in pairs(surface.find_entities_filtered({ area = area })) do
     if e.valid and e.type ~= "character" then e.destroy() end
   end
@@ -113,6 +115,19 @@ local function build(player)
     if sc.input then inventory(e, "crafter_input").insert({ name = sc.input[1], count = sc.input[2] }) end
     if sc.output then inventory(e, "crafter_output").insert({ name = sc.output[1], count = sc.output[2] }) end
     machines[#machines + 1] = { e = e, scene = sc, unit = e.unit_number }
+  end
+
+  -- Logistics (milestone 3): a roboport with no robots, so nothing moves and the numbers hold
+  -- still; a storage chest with 500 iron plates; a requester chest asking for 200. The starved
+  -- gear machine stands in the network, so its Info's iron plate link puts it first.
+  make({ name = "roboport", position = { x0 + 7, y0 - 7 } })
+  local storage_chest = make({ name = "storage-chest", position = { x0 + 3.5, y0 - 7.5 } })
+  storage_chest.insert({ name = "iron-plate", count = 500 })
+  local requester = make({ name = "requester-chest", position = { x0 + 11.5, y0 - 7.5 } })
+  local sections = requester.get_logistic_sections()
+  local section = sections and (sections.get_section(1) or sections.add_section())
+  if section then
+    section.set_slot(1, { value = { type = "item", name = "iron-plate", quality = "normal", comparator = "=" }, min = 200 })
   end
 
   storage.fs_scenes = { entities = entities, machines = machines, next = game.tick + 60, started = game.tick }
@@ -200,6 +215,45 @@ local function write_report(player)
     end
     lines[#lines + 1] = ""
   end
+
+  -- The Items tab, worked out by the window's own code (milestone 3). On a fresh test save the
+  -- scenes are the only machines on the surface.
+  lines[#lines + 1] = "== Items tab (" .. player.surface.name .. ", 60 min) =="
+  local ITEMS = {
+    { { type = "item", name = "iron-plate", quality = "normal" },
+      "used 246/min by 6 (fed 144, productivity 72, steel 30; starved, blocked, unpowered 0); made by 0" },
+    { { type = "item", name = "iron-gear-wheel", quality = "normal" },
+      "used by 0; made 122.4/min by 5 (fed 72, productivity 50.4; starved, blocked, unpowered 0)" },
+    { { type = "item", name = "steel-plate", quality = "normal" }, "made 9/min by 1 (research +50%)" },
+    { { type = "fluid", name = "petroleum-gas" }, "used 0/min by 1 (fluid starved)" },
+  }
+  local starved = st.machines[1] and st.machines[1].unit
+  for _, it in ipairs(ITEMS) do
+    local job = views.new_items_job({ surface = player.surface.index, minutes = 60, item = it[1] })
+    repeat until views.step_items(db, job, now, collect.recipe_io)
+    local used, made = views.finish_items(job)
+    lines[#lines + 1] = it[1].name
+    lines[#lines + 1] = "  expected: " .. it[2]
+    lines[#lines + 1] = string.format("  measured: used %.1f/min by %d; made %.1f/min by %d", used.rate, used.count, made.rate, made.count)
+    for _, side in ipairs({ { "used", used }, { "made", made } }) do
+      for _, row in ipairs(side[2].rows) do
+        local rec = db.machines[row[1]]
+        local label = "?"
+        for _, m in ipairs(st.machines) do if m.unit == row[1] then label = m.scene.label end end
+        lines[#lines + 1] = string.format("    %s %-22s %.1f/min  (%s)", side[1], label, row[2], rec and tostring(rec.recipe) or "gone")
+      end
+    end
+    local logi = gui.read_logistics(player.force, player.surface.index, it[1], starved)
+    if logi then
+      for _, r in ipairs(logi) do
+        lines[#lines + 1] = string.format("    network #%d%s: available %d, on the way %d, requested %d by %d chests",
+          r.id, r.mine and " (the starved machine's)" or "", r.available, r.flight, r.requested, r.chests)
+      end
+      if #logi == 0 then lines[#lines + 1] = "    no network holds or requests it" end
+    end
+    lines[#lines + 1] = ""
+  end
+  lines[#lines + 1] = "expected logistics for iron plates: the starved machine's network first: available 500, on the way 0, requested 200 by 1 chest"
   helpers.write_file(FILE, table.concat(lines, "\n"))
   player.print("Factory Stats scenes: report written to script-output/" .. FILE .. ".")
 end
