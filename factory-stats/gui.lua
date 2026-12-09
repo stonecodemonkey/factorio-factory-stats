@@ -433,21 +433,24 @@ function M.render(player)
   render_table(player, st, body)
 end
 
+-- The window is built again where it stands (a filter changed).
 local function rebuild(player)
-  local frame = player.gui.screen[WINDOW]
-  if not frame then return end
-  local loc = frame.location
+  if not player.gui.screen[WINDOW] then return end
   M.open(player)
-  local again = player.gui.screen[WINDOW]
-  if again and loc then again.location = loc end
 end
 
 function M.open(player)
   local screen = player.gui.screen
-  if screen[WINDOW] then screen[WINDOW].destroy() end
   local st = state(player)
+  local old = screen[WINDOW]
+  if old then
+    st.location = old.location
+    old.destroy()
+  end
   local frame = screen.add({ type = "frame", name = WINDOW, direction = "vertical" })
-  frame.auto_center = true
+  -- Where the player left it, or centred the first time. auto_center would win over a location
+  -- set after it, so it is set only when there is none (Dec 8, 2026: sorting moved the window).
+  if st.location then frame.location = st.location else frame.auto_center = true end
   titlebar(frame)
   local inside = frame.add({ type = "frame", name = "fs_inside", style = "inside_deep_frame", direction = "vertical" })
   local top = inside.add({ type = "frame", style = "subheader_frame" })
@@ -477,9 +480,12 @@ end
 
 function M.close(player)
   local frame = player.gui.screen[WINDOW]
-  if frame and frame.valid then frame.destroy() end
-  player.set_shortcut_toggled(M.SHORTCUT, false)
   local st = storage.gui and storage.gui[player.index]
+  if frame and frame.valid then
+    if st then st.location = frame.location end
+    frame.destroy()
+  end
+  player.set_shortcut_toggled(M.SHORTCUT, false)
   if st then st.job = nil end
 end
 
@@ -536,8 +542,9 @@ function M.on_click(e)
       st.sort = el.tags.key
       st.desc = not (el.tags.key == "machine" or el.tags.key == "recipe")
     end
-    st.result = nil
-    rebuild(player)
+    -- Only the table changes: the old one stays until the new order is ready, then it is
+    -- built again with the new header arrows (render_table sees the sort changed).
+    start_job(player, game.tick)
   elseif action == "clear" then
     st.kind, st.recipe, st.ingredient, st.now_state = nil, nil, nil, nil
     st.result = nil
