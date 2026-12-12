@@ -52,11 +52,15 @@ end
 -- The machine list
 ---------------------------------------------------------------------------
 
+-- The format of storage.stats: 2 leaves recyclers out (Dec 12, 2026); on_tick drops them from
+-- an older save once.
+M.DB_VERSION = 2
+
 function M.db()
   local db = storage.stats
   if not db then
     db = model.new(game.tick)
-    db.version = 1
+    db.version = M.DB_VERSION
     db.ring_version = ring.VERSION
     db.scan = {}
     storage.stats = db
@@ -71,8 +75,33 @@ function M.scan_all()
   for _, surface in pairs(game.surfaces) do db.scan[#db.scan + 1] = surface.index end
 end
 
+-- Recyclers are left out (the user's decision, Dec 12, 2026): they make nothing new, their
+-- recipe changes with every item they take so their figures keep starting afresh, and their
+-- farms (Fulgora, upcycling loops) crowd the lists. A machine counts as a recycler when every
+-- crafting category it has is a recycling one. Cached outside storage: prototypes don't change
+-- in a running game.
+local recycler_cache = {}
+local function is_recycler(name)
+  local r = recycler_cache[name]
+  if r == nil then
+    local proto = prototypes.entity[name]
+    local cats = proto and proto.crafting_categories
+    r = false
+    if cats and next(cats) then
+      r = true
+      for cat in pairs(cats) do
+        if not cat:find("^recycling") then r = false break end
+      end
+    end
+    recycler_cache[name] = r
+  end
+  return r
+end
+M.is_recycler = is_recycler
+
 function M.add(e)
   if not (e and e.valid and IS_MACHINE[e.type] and e.unit_number) then return end
+  if is_recycler(e.name) then return end
   local db = M.db()
   local added = model.add(db, {
     unit = e.unit_number, force = e.force.index, surface = e.surface.index, name = e.name, e = e,
@@ -260,6 +289,14 @@ function M.on_tick(ev)
     db.ring_version = ring.VERSION
   end
   if not db.by_surface then model.ensure_surface_lists(db) end
+  if (db.version or 1) < 2 then
+    local gone = {}
+    for unit, m in pairs(db.machines) do
+      if is_recycler(m.name) then gone[#gone + 1] = unit end
+    end
+    for _, unit in ipairs(gone) do model.remove(db, unit) end
+    db.version = M.DB_VERSION
+  end
   if db.scan[1] then scan_step(db) end
   local tick = ev.tick
   local st = states()

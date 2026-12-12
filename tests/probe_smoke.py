@@ -47,7 +47,11 @@ defines = {
 }
 prototypes = {
   recipe = {},
-  entity = setmetatable({}, { __index = function(t, k) return { name = k, localised_name = { "entity-name." .. k } } end }),
+  entity = setmetatable({}, { __index = function(t, k)
+    -- The recycler's only crafting category is recycling (data-raw dump, 2.1).
+    local cats = k == "recycler" and { recycling = true } or { crafting = true }
+    return { name = k, localised_name = { "entity-name." .. k }, crafting_categories = cats }
+  end }),
   item = setmetatable({}, { __index = function(t, k) return { name = k, localised_name = { "item-name." .. k } } end }),
   fluid = setmetatable({}, { __index = function(t, k) return { name = k, localised_name = { "fluid-name." .. k } } end }),
 }
@@ -99,6 +103,7 @@ local list = {
   machine("chemical-plant", "chemical-plant" and "assembling-machine", 5, plastic, { coal = 5 }, { name = "petroleum-gas", amount = 3 }),
   machine("electric-furnace", "furnace", 3, nil, {}),
   machine("assembling-machine-2", "assembling-machine", 7, gear, {}),
+  machine("recycler", "furnace", 3, nil, {}),   -- left out by the data layer
 }
 surface.find_entities_filtered = function() return list end
 
@@ -187,6 +192,15 @@ return {
       collect.on_tick({ tick = tick })
     end
     local text = report.text(storage.stats, tick, 60, function() return "here" end, {})
+    -- A save from before recyclers were left out (db version 1) drops them once.
+    local db = storage.stats
+    local model = require("stats/model")
+    model.add(db, { unit = 9999, force = 1, surface = 1, name = "recycler", e = list[6] }, tick)
+    local had = db.machines[9999] ~= nil
+    db.version = 1
+    tick = tick + 1
+    collect.on_tick({ tick = tick })
+    text = text .. "\nrecycler migration: " .. tostring(had and db.machines[9999] == nil and db.version == 2)
     return text
   end,
   run = function(arg) cmds["fstats-probe"]({ player_index = 1, parameter = arg }) end,
@@ -208,6 +222,19 @@ return {
       dev.timed("data", collect.on_tick, { tick = tick })
     end
     return files["factory-stats-measure.txt"] or "NO FILE"
+  end,
+  -- /fstats-data perf 1: one minute of every-tick reads. Machine 1 leaves working for 2 ticks
+  -- in every 10, like the gaps between very short crafts.
+  run_perf = function(dev)
+    cmds["fstats-data"]({ player_index = 1, parameter = "perf 1" })
+    for i = 1, 3601 do
+      tick = tick + 1
+      list[1].status = (i % 10 < 2) and 3 or 1
+      if i % 10 == 9 then list[1].products_finished = list[1].products_finished + 1 end
+      dev.on_tick({ tick = tick })
+    end
+    list[1].status = 1
+    return files["factory-stats-perf.txt"] or "NO FILE"
   end,
   run_gui = function()
     local gui = require("gui")
@@ -347,7 +374,7 @@ def main():
     print("OK: the probe ran to its report")
     text = fake.run_collect(20 * 3600)
     print(text)
-    for must in ("Machines: 5", "assembling-machine-3", "Most starved machines"):
+    for must in ("Machines: 5", "assembling-machine-3", "Most starved machines", "recycler migration: true"):
         if must not in text:
             sys.exit(f"FAIL: data layer report lacks {must!r}")
     gui_text = fake.run_gui()
@@ -360,7 +387,12 @@ def main():
     for must in ("Data layer, average a tick", "Machines list, no filter, sort starved", "Items lists, iron-plate", "Logistics read, copper-cable", "storage.stats"):
         if must not in measure:
             sys.exit(f"FAIL: measure lacks {must!r}")
-    print("OK: the probe ran to its report, the data layer ran for 20 minutes, the window worked, and the measure ran")
+    perf = fake.run_perf(dev)
+    print(perf)
+    for must in ("Factory Stats performance check", "over  [gps=", "gaps 360, 719 ticks", "item_ingredient_shortage 719", "Averages by group"):
+        if must not in perf:
+            sys.exit(f"FAIL: perf check lacks {must!r}")
+    print("OK: the probe ran to its report, the data layer ran for 20 minutes, the window worked, the measure ran, and the perf check ran")
 
 
 if __name__ == "__main__":

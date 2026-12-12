@@ -11,5 +11,7 @@ Version: 1.0.0
     - Rates count productivity: a machine's own and the recipe's research bonus, and bonus crafts only add the products productivity applies to.
   Info:
     - Read-only: it never changes machines, recipes or requests.
+    - Recyclers aren't counted: their recipe changes with every item, and their farms would crowd the lists. Fuel burned by boilers, reactors, heating towers and burner machines isn't counted as consumption.
+    - Performance within its margin of error of 100% (the working time is sampled) shows as 100%; hover it for the measured value.
     - Shares come from samples of each machine's status, every 5 seconds; figures with fewer than 30 samples are shown grey. Blocked is shown in a neutral colour, because a full output usually means demand is met.
     - Light: at most 20 machines are sampled a tick (a map setting), which keeps the cost low: about 0.1 ms a tick measured with 7,000 machines and 0.13 ms with 10,000. Above 6,000 machines each one is sampled less often, and the window says so.

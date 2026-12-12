@@ -10,6 +10,7 @@ local kit = require("kit")
 local views = require("stats/views")
 local model = require("stats/model")
 local gui = require("gui")
+local perfcheck = require("perfcheck")
 
 local FILE = "factory-stats-data.txt"
 
@@ -142,9 +143,14 @@ local function data_text(minutes)
   return text
 end
 
-commands.add_command("fstats-data", "Development, read-only: writes the data layer's figures to script-output/" .. FILE .. ". /fstats-data [minutes] (default 60) | measure", function(cmd)
+commands.add_command("fstats-data", "Development, read-only: writes the data layer's figures to script-output/" .. FILE .. ". /fstats-data [minutes] (default 60) | measure | perf [minutes] (reads up to 40 machines every tick, default 10 min, to factory-stats-perf.txt)", function(cmd)
   local player = cmd.player_index and game.get_player(cmd.player_index)
   local arg = cmd.parameter and cmd.parameter:match("^%s*(.-)%s*$") or ""
+  local perf_min = arg:match("^perf%s*(%d*)$")
+  if perf_min then
+    if player then perfcheck.start(player, tonumber(perf_min)) end
+    return
+  end
   if arg == "measure" then
     timing = { left = 600, ticks = 0, player = cmd.player_index,
       data = helpers.create_profiler(true), gui = helpers.create_profiler(true),
@@ -199,6 +205,7 @@ return {
   on_tick = function(e)
     probe.on_tick(e)
     scenes.on_tick(e)
+    perfcheck.on_tick(e)
   end,
   on_gui_click = probe.on_gui_click,
   on_gui_opened = probe.on_gui_opened,

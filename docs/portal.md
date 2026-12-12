@@ -1,0 +1,63 @@
+**Is each machine working, starved or blocked, and for how long? And when it's starved, where is its ingredient going?**
+
+Factory Stats watches every crafting machine on every surface and tells you how it spent the last 5 minutes or the last hour. When a machine is short of an ingredient, it shows you every other machine that consumes that ingredient, how much each one takes, and what your logistic networks hold and request.
+
+Open it from the **Factory Stats** button on the shortcut bar.
+
+![The Factory Stats button on the shortcut bar](images/shortcut.png)
+
+# Machines tab
+
+Every assembler, furnace, chemical plant, foundry, electromagnetic plant, biochamber and other crafting machine (recyclers aren't counted; see below) on the chosen surface, planets and space platforms alike:
+
+* **State now**, and for how long it has been in it.
+* **Working, starved and blocked** as a bar: the share of its time spent crafting, waiting for an ingredient, and waiting for its output to be taken.
+* **Availability:** the time it wasn't down (no power or fuel, no recipe, disabled, frozen).
+* **Performance:** crafts made against its rated speed while it was working.
+* **Crafts a minute**, productivity included.
+
+Sort by any column; the most starved machines come first. Filter by state now, machine, recipe, ingredient and quality, and read the totals for whatever the filters leave. **Show** takes you to the machine in remote view.
+
+**Info** reads a machine at that moment: each ingredient it holds, what one craft needs and how fast it uses it, with the ones it's short of marked. Click an ingredient to see where it goes.
+
+![The Machines tab on Vulcanus: 2,720 machines over the last hour, each with its state now, availability, a working, starved and blocked bar, performance and crafts a minute](images/machines.png)
+
+# Items tab
+
+Pick an item (at any quality) or a fluid:
+
+* **Consumers:** every machine that used it, how much a minute and its share of the surface's total, largest first.
+* **Makers:** every machine that made it, the same way.
+* **Logistic networks:** what each one holds, what robots are bringing, and what requester and buffer chests ask for and how many chests ask. The starved machine's own network comes first.
+
+Below, iron plates over the last hour: one assembler making electronic circuits used 131 a minute and was starved most of the time. Ten electric furnaces made only 40.9 a minute between them, and they were starved too, so the shortage is further up the line, in the ore. The logistic networks have no plates to spare.
+
+![The Items tab for iron plates: an assembler using 131 a minute, ten starved furnaces making 40.9 a minute, and two logistic networks with none available](images/items.png)
+
+# How it counts
+
+* Each machine's status is sampled every 5 seconds, and the shares come from those samples. Figures with fewer than 30 samples are shown grey until they settle.
+* **Blocked** is shown in a neutral colour, not as a fault: in a well-built factory most machines are blocked most of the time, because demand is met. **Starved** is the one to look at.
+* **Performance** has a margin of error, because the working time comes from samples. A figure within that margin of 100% shows as 100%, so a machine running at full speed doesn't show 97% or 104%; hover it for the measured value and its range. With fewer than 10 working samples it shows –.
+* Rates count productivity: the machine's own bonus and the recipe's research bonus. Bonus crafts only add the products that productivity applies to.
+
+# Light enough for big factories
+
+At most 20 machines are sampled a tick (a map setting), so the cost stays small: about 0.1 ms a tick measured with 7,000 machines, and 0.13 ms with 10,000. Above 6,000 machines each one is sampled less often than every 5 seconds, and the window says so. Everything except the sampling runs only while the window is open, and its work is spread over many ticks.
+
+# Compared with Bottleneck
+
+Bottleneck and its forks mark machines that are starved or blocked *right now*, with a light on each one. Factory Stats keeps each machine's history instead: how much of the last hour it was starved, which machines compete for the same ingredient, and how much each takes. They answer different questions and work side by side.
+
+# Good to know
+
+* **Read-only.** It never changes machines, recipes, inserters or requests.
+* **Manufacturing only:** crafting machines and what their recipes use. Labs, turrets, construction and belts aren't counted, and neither is fuel: what boilers, reactors, heating towers and burner machines burn isn't a consumer in the Items tab.
+* **No recyclers.** Their recipe changes with every item they take, so their figures would keep starting afresh, and recycler farms would crowd the lists. Items they make on Fulgora don't appear as made.
+* Multiplayer: each player has their own window.
+* Requires Factorio 2.1 and Space Age.
+* No keybinding: use the shortcut-bar button.
+
+# Map setting
+
+**Machines sampled per tick, at most** (default 20): raise it to sample very large factories every 5 seconds, at a higher cost a tick.

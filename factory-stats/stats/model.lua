@@ -254,7 +254,7 @@ function M.crafts(db, unit, tick, recipe, pf, speed, prod, energy)
   if not recipe then return end
   if m.pf and pf >= m.pf then
     m.h = m.h or ring.new()
-    ring.add_crafts(m.h, tick, pf - m.pf)
+    ring.add_crafts_over(m.h, m.crafts_last, tick, pf - m.pf)
   elseif not m.pf then
     m.crafts_since = tick   -- the first read only sets the baseline
   end
@@ -292,6 +292,25 @@ function M.quick(m, now, minutes)
   return c1, c2, c3, c4, c5, per_min, possible, crafts, finished
 end
 
+-- Performance as the window shows it (decided Dec 12, 2026). The working share is sampled, so
+-- the raw figure is noisy: its relative error is about sqrt((1 - p) / working samples), plus
+-- one craft in the crafts counted. A raw figure within 2 sigma of 100% or above it shows as
+-- 100%: a machine can't craft faster than its speed allows, and a figure above 100% reads as
+-- the mod counting wrong. Below that, the figure shows as it is. Under MIN_WORKING working
+-- samples it shows "–". Returns the shown figure (or nil), the raw figure, and sigma.
+M.MIN_WORKING = 10
+function M.performance(per_min, possible, c1, total, crafts)
+  if not (per_min and possible and possible > 0) then return nil end
+  local raw = per_min / possible
+  local p = total > 0 and c1 / total or 0
+  local var = c1 > 0 and (1 - p) / c1 or 1
+  if crafts and crafts > 0 then var = var + 1 / (crafts * crafts) end
+  local sigma = math.sqrt(var)
+  if c1 < M.MIN_WORKING then return nil, raw, sigma end
+  if raw >= 1 - 2 * sigma then return 1, raw, sigma end
+  return raw, raw, sigma
+end
+
 -- A machine's figures over the last `minutes` (spec section 5.3), as a table. Shares are of
 -- all samples (down) or of the samples not down (working, starved, blocked, other);
 -- performance and rates are nil when they can't be worked out.
@@ -314,7 +333,7 @@ function M.figures(m, now, minutes)
   f.crafts_per_min = per_min
   if possible then
     f.possible_per_min = possible
-    f.performance = per_min / possible
+    f.performance, f.performance_raw, f.performance_sigma = M.performance(per_min, possible, c1, total, crafts)
   end
   return f
 end

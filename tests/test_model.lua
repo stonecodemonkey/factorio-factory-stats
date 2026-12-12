@@ -470,6 +470,57 @@ do
 end
 
 ---------------------------------------------------------------------------
+-- Crafts shared among buckets by time, and the performance shown (Dec 12, 2026)
+---------------------------------------------------------------------------
+do
+  local B = ring.BUCKET
+  local h = ring.new()
+  ring.add_crafts_over(h, B - 1800, B + 1800, 20)   -- half before the boundary, half after
+  local _, _, older = ring.window_packed(h, B - 1, 5)
+  eq("split: half the crafts in the older bucket", older, 10)
+  local _, _, both = ring.window_packed(h, B + 1800, 10)
+  eq("split: none lost", both, 20)
+  local h2 = ring.new()
+  ring.add_crafts_over(h2, B - 1, B + 3599, 7)        -- one tick in the older bucket
+  local _, _, o2 = ring.window_packed(h2, B - 1, 5)
+  eq("split: whole crafts, rounded by ticks", o2, 0)
+  local _, _, all2 = ring.window_packed(h2, B + 3599, 60)
+  eq("split: the rest in the newer bucket", all2, 7)
+  local h3 = ring.new()
+  ring.add_crafts_over(h3, B - 10, 3 * B + 10, 1000)  -- across three boundaries
+  local _, _, all3 = ring.window_packed(h3, 3 * B + 10, 60)
+  eq("split: across several buckets, none lost", all3, 1000)
+  local _, _, mid = ring.window_packed(h3, 2 * B - 1, 5)
+  near("split: a whole bucket gets its share", mid, 1000 * B / (2 * B + 20), 1)
+
+  -- A machine always working, crafts read once a minute at an awkward phase: a 10-minute
+  -- window read at any time gives 100%, not +5% (the bug the perf check found in the user's save).
+  local worst = 0
+  for _, phase in ipairs({ 0, 777, 1800, 3000 }) do
+    local db = machines(1)
+    for t = 0, 2 * 3600 * 60 do
+      if t % model.PERIOD == 0 then model.sample(db, 1, t, W) end
+      if (t + phase) % model.CRAFTS_PERIOD == 0 then
+        model.crafts(db, 1, t, "g@normal", math.floor(t / 60), 1, 0, 1)   -- 1 craft a second
+      end
+      if t > 3600 * 60 and t % 997 == 0 then
+        local _, _, _, _, _, per_min, possible = model.quick(db.machines[1], t, 10)
+        if per_min then worst = math.max(worst, math.abs(per_min / possible - 1)) end
+      end
+    end
+  end
+  check("split: a 10-minute window of a busy machine within 2% of 100%", worst < 0.02, worst)
+
+  local shown, raw = model.performance(104, 100, 100, 200, 500)
+  eq("shown: 104% within the margin shows 100%", shown, 1)
+  near("shown: raw kept", raw, 1.04)
+  eq("shown: well above shows 100%", (model.performance(150, 100, 700, 720)), 1)
+  near("shown: clearly below shows as it is", (model.performance(80, 100, 700, 720)), 0.8)
+  eq("shown: few working samples show nothing", (model.performance(80, 100, 5, 720)), nil)
+  eq("shown: 97% over 10 working samples shows 100%", (model.performance(97, 100, 10, 100)), 1)
+end
+
+---------------------------------------------------------------------------
 -- Memory: 10,000 machines with a full hour
 ---------------------------------------------------------------------------
 do

@@ -203,6 +203,14 @@ local function machine_caption(m)
     string.format(" (%d, %d)", math.floor(m.e.position.x), math.floor(m.e.position.y)) }
 end
 
+-- The performance cell's tooltip: the raw figure and its likely range (model.performance).
+local function perf_tooltip(f)
+  local raw, sigma = f.performance_raw, f.performance_sigma
+  if not raw then return "" end
+  if not f.performance then return { "fs.perf-few", pct(raw), tostring(f.counts[1]) } end
+  return { "fs.perf-tooltip", pct(raw), pct(math.max(0, raw * (1 - 2 * sigma))), pct(raw * (1 + 2 * sigma)) }
+end
+
 local function bar_tooltip(f)
   return { "fs.bar-tooltip", pct(f.working), pct(f.starved), pct(f.blocked), pct(f.other), pct(f.down), tostring(f.samples) }
 end
@@ -224,6 +232,7 @@ local function fill_row(cells, i, unit, db, now, minutes, rc)
   end
   if not valid then
     for c = 2, COLUMNS do if cells[base + c].type == "label" then cells[base + c].caption = "" end end
+    cells[base + 6].tooltip = ""
     set_bar(cells[base + 5], {}, nil, rc, "")
     return
   end
@@ -245,6 +254,8 @@ local function fill_row(cells, i, unit, db, now, minutes, rc)
   local avail, perf, crafts = pct(f.availability), pct(f.performance), rate(f.crafts_per_min)
   if rc.avail ~= avail then cells[base + 4].caption = avail rc.avail = avail end
   if rc.perf ~= perf then cells[base + 6].caption = perf rc.perf = perf end
+  local ptip = f.performance_raw and (pct(f.performance_raw) .. pct(f.performance_sigma)) or ""
+  if rc.ptip ~= ptip then cells[base + 6].tooltip = perf_tooltip(f) rc.ptip = ptip end
   if rc.crafts ~= crafts then cells[base + 7].caption = crafts rc.crafts = crafts end
   if rc.grey ~= grey then
     for _, c in ipairs({ 4, 6, 7 }) do cells[base + c].style.font_color = grey and COLOR.grey or WHITE end
@@ -511,7 +522,8 @@ local function render_logistics(parent, st)
       cell.add({ type = "button", caption = { "fs.show" }, tooltip = { "fs.logi-show-tooltip" }, style = "mini_button_aligned_to_text_vertically",
         tags = { fs = "show-at", x = r.x, y = r.y, surface = st.surface } })
     end
-    label(t, tostring(r.available))
+    -- The network's count is net of items already promised to robots, so it can go below 0: none free.
+    label(t, tostring(math.max(0, r.available)))
     label(t, tostring(r.flight))
     label(t, tostring(r.requested))
     label(t, tostring(r.chests))

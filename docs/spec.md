@@ -84,10 +84,12 @@ Every entity of the three crafting machine types, on every surface, planets and 
 | Type | Space Age machines (2.1.25 dump) |
 | --- | --- |
 | `assembling-machine` | Assembling machines 1 to 3, chemical plant, oil refinery, centrifuge, foundry, electromagnetic plant, cryogenic plant, biochamber, crusher, captive biter spawner |
-| `furnace` | Stone, steel and electric furnaces, recycler |
+| `furnace` | Stone, steel and electric furnaces (not the recycler, below) |
 | `rocket-silo` | Rocket silo |
 
 Modded crafting machines are included automatically, since they have the same types.
+
+**Recyclers are left out** (decided Dec 12, 2026): a machine whose crafting categories are all recycling ones. A recycler's recipe changes with every item it takes, so its figures keep starting afresh (19 of 40 machines in the user's perf check restarted in 10 minutes), recycling isn't making, and Fulgora and upcycling farms crowd the lists. A save from before this drops them once (`storage.stats.version` 2). A recycling view of its own is in section 12.
 
 **The machine is the unit.** Its recipe (with its quality) is something the machine has, shown beside it and used to filter, never a row of its own. A machine with no recipe is counted, but only as down.
 
@@ -112,12 +114,17 @@ For each machine, over a window the player picks (5 minutes or 1 hour):
 | --- | --- | --- |
 | **Availability** | Samples not down ÷ all samples | The share of time the machine could have run |
 | **Working, starved, blocked** | Each state's samples ÷ samples not down | How the available time was spent, shown as one bar and three percentages. Starved and blocked are the losses this mod is about |
-| **Performance** | Crafts finished ÷ crafts possible | Crafts possible = crafting speed × working time ÷ recipe time. Catches low power and anything else that slows a working machine |
+| **Performance** | Crafts finished ÷ crafts possible | Crafts possible = crafting speed × working time ÷ recipe time. Catches low power and anything else that slows a working machine. Shown with a margin: see below |
 | **Consumption** | Crafts finished × each ingredient's amount, per minute | How much of each item and fluid the machine takes, measured. Section 6.2 is built from it |
 
 OEE's third factor, quality (good parts ÷ all parts), doesn't apply: every craft is good. Factorio's quality tiers are a different thing; they appear only as part of the machine's recipe (5.1).
 
 Crafting machines count their finished crafts (`products_finished`), so rates are measured, and include modules and beacons without the mod working them out. The count includes productivity bonus crafts (section 4a), which consume nothing, so a machine's normal crafts are its count ÷ (1 + its productivity), where productivity is the entity's `productivity_bonus` plus the recipe's research bonus (`force.recipes[name].productivity_bonus`); products use the count as it is.
+
+**Performance as shown** (decided Dec 12, 2026, after `/fstats-data perf` in the user's save: busy machines read 104 to 106% over 10 minutes against 99.7 to 100.2% exact). Two causes, two fixes:
+
+- Crafts are read once a minute, and a read's crafts were all put in the bucket of the read, so a window's oldest bucket held up to a minute of earlier crafts: about +5% on 10 minutes, +1% on an hour. Each read's crafts are now shared among the buckets since the last read by their ticks (`ring.add_crafts_over`).
+- The working share is sampled, so performance has a relative error of about √((1 − p) ÷ working samples). A figure within 2σ of 100% or above it shows as 100% (a machine can't beat its speed; above 100% reads as the mod counting wrong), a figure clearly below shows as it is, and under 10 working samples it shows –. The tooltip gives the measured figure and its range; sorting uses the figure shown (`model.performance`). Crafts quicker than a tick (recyclers, casting) also read a few percent high, because the status is an end-of-tick snapshot.
 
 **A machine both starved and blocked** over the window points to a ratio problem (too many or too few machines for its neighbours), not a shortage. The Machines tab marks it.
 
@@ -235,3 +242,5 @@ Adapted under the same MIT licence:
 5. Belts are out of scope (decided Dec 8, 2026).
 6. ~~How to show blocked.~~ **Settled, Dec 8, 2026:** sort by starved by default and show blocked in a neutral colour (section 6.1). Telling *demand met* from *blocked while something downstream starves* stays a possible later refinement.
 7. ~~The keybinding.~~ **Settled, Dec 8, 2026:** none for now (section 4).
+8. A recycling view (Dec 12, 2026): recyclers are left out of 1.0.0 (5.1). A tab or mod of its own could measure them by items taken and given per minute, not by recipe.
+9. ~~Fuel consumers.~~ reactors, heating towers, boilers, fusion reactors and burner machines consume fuel, which the Items tab doesn't count, so an item like a nuclear fuel cell shows makers and no consumers. Not crafting machines and not counted by crafts; their use would come from fuel burned (energy ÷ fuel value). **Dropped** (the user, Dec 12, 2026): fuel stays out of scope (section 3); the portal says so.

@@ -98,13 +98,16 @@ function M.new_job(opts)
 end
 
 -- The sort key from the plain figures; -1 where a figure can't be worked out.
-local function key_of(sort, m, now, c1, c2, c3, c4, c5, per_min, possible)
+local function key_of(sort, m, now, c1, c2, c3, c4, c5, per_min, possible, crafts)
   if sort == "machine" then return m.name end
   if sort == "recipe" then return m.recipe or "" end
   if sort == "now" then return now - (m.since or now) end
   if sort == "crafts" then return per_min or -1 end
-  if sort == "performance" then return possible and per_min / possible or -1 end
   local total = c1 + c2 + c3 + c4 + c5
+  if sort == "performance" then
+    -- The figure shown, so the order matches the column.
+    return model.performance(per_min, possible, c1, total, crafts) or -1
+  end
   if total == 0 then return -1 end
   local up = total - c4
   if sort == "availability" then return up / total end
@@ -134,7 +137,7 @@ function M.step(db, job, now, uses)
       and (not recipe or recipe_name(m.recipe) == recipe)
       and (not quality or recipe_quality(m.recipe) == quality)
       and (not ingredient or (m.recipe and uses(recipe_name(m.recipe), ingredient))) then
-      local c1, c2, c3, c4, c5, per_min, possible = quick(m, now, minutes)
+      local c1, c2, c3, c4, c5, per_min, possible, crafts = quick(m, now, minutes)
       t.n = t.n + 1
       counts[1], counts[2], counts[3], counts[4], counts[5] =
         counts[1] + c1, counts[2] + c2, counts[3] + c3, counts[4] + c4, counts[5] + c5
@@ -144,7 +147,7 @@ function M.step(db, job, now, uses)
         t.possible = t.possible + possible
       end
       local enough = (c1 + c2 + c3 + c4 + c5) >= MIN_SAMPLES and 1 or 0
-      offer(top, unit, key_of(sort, m, now, c1, c2, c3, c4, c5, per_min, possible), enough, desc)
+      offer(top, unit, key_of(sort, m, now, c1, c2, c3, c4, c5, per_min, possible, crafts), enough, desc)
     end
   end
   job.i = last + 1
@@ -266,7 +269,9 @@ function M.totals(t)
   if up > 0 then
     f.working, f.starved, f.blocked, f.other = c[1] / up, c[2] / up, c[3] / up, c[5] / up
   end
-  if t.possible > 0 then f.performance = t.crafts / t.possible end
+  if t.possible > 0 then
+    f.performance, f.performance_raw, f.performance_sigma = model.performance(t.crafts, t.possible, c[1], all)
+  end
   return f
 end
 

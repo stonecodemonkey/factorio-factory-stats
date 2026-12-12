@@ -21,7 +21,7 @@ MOD = ROOT / "factory-stats"
 DIST = ROOT / "dist"
 
 # Development-only modules (all loaded through devtools.lua).
-DEV_MODULES = {"kit", "scenes", "probe", "stress", "stats/report"}
+DEV_MODULES = {"kit", "scenes", "probe", "stress", "stats/report", "perfcheck"}
 DEVTOOLS = "devtools"
 # Not nil: require turns a nil result into true. control.lua treats a table
 # without hooks as no dev tools.

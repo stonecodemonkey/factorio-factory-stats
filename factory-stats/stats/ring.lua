@@ -133,6 +133,31 @@ function M.add_crafts(h, tick, n)
   h[CRAFTS] = h[CRAFTS] + n
 end
 
+-- Adds n crafts made between two reads, ticks from (exclusive) and to (inclusive), sharing them
+-- among the buckets in that time by their ticks, in whole crafts (so the running totals stay
+-- exact). Putting all of a read's crafts in the bucket of the read put up to a minute of
+-- earlier crafts in a window's oldest bucket: about +5% performance on a 10-minute window,
+-- measured in the user's save (Dec 12, 2026, /fstats-data perf).
+function M.add_crafts_over(h, from, to, n)
+  if n <= 0 then return end
+  if not from or from >= to then return M.add_crafts(h, to, n) end
+  local B = M.BUCKET
+  local b = floor((from + 1) / B)
+  local last = floor(to / B)
+  local total, done, given = to - from, 0, 0
+  while b < last do
+    -- Ticks from+1 .. to in bucket b, as a running total so rounding never loses a craft.
+    done = done + min((b + 1) * B - 1, to) - max(b * B, from + 1) + 1
+    local share = floor(n * done / total + 0.5) - given
+    if share > 0 then
+      M.add_crafts(h, b * B, share)
+      given = given + share
+    end
+    b = b + 1
+  end
+  M.add_crafts(h, to, n - given)
+end
+
 -- A ring of 48 numbers (VERSION 1 or 2, after upgrade_v1) given its totals: slots older than
 -- the newest bucket's hour are emptied first.
 function M.upgrade_sums(h)
