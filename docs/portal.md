@@ -20,7 +20,9 @@ Sort by any column (the most starved machines come first until you choose anothe
 
 The list button (**Info**) reads a machine at that moment: each ingredient it holds, what one craft needs and how fast it uses it, with the ones it's short of marked. Click an ingredient to see where it goes.
 
-![The Machines tab on Vulcanus: 1,790 machines over the last hour, each with its state now, availability, a working, starved and blocked bar, performance and crafts a minute](images/machines.png)
+Below, the 692 machines working on Vulcanus right now, most starved over the last hour first. The electronic circuit assembler in the third row comes up again in the Items tab.
+
+![The Machines tab on Vulcanus filtered to machines working now and sorted by starved: each row with its state now, availability, a working, starved and blocked bar, performance and crafts a minute](images/machines.png)
 
 # Items tab
 
@@ -30,9 +32,9 @@ Pick an item (at any quality) or a fluid:
 * **Makers:** every machine that made it, the same way.
 * **Logistic networks:** what each one holds, what robots are bringing, and what requester and buffer chests ask for and how many chests ask. The starved machine's own network comes first.
 
-Below, electronic circuits over the last hour: four assemblers used 115 a minute, and all of it came from one assembler that was starved most of the time itself. So adding circuit consumers won't help; the shortage is further up the line, in what the circuit maker needs. One logistic network has 4 chests asking for 10,050 circuits and none available.
+Below, Info on a processing unit assembler shows it is short of electronic circuits: it holds 13 and a craft needs 20. The Items tab for circuits shows why. Four assemblers used 118 a minute over the last hour, and all of it came from one assembler that was starved most of the time itself, so the shortage is further up the line, in what the circuit maker needs. One logistic network has 4 chests asking for 10,050 circuits and none available.
 
-![The Items tab for electronic circuits: four starved assemblers using 115 a minute, one starved assembler making them, and a logistic network requesting 10,050 with none available](images/items.png)
+![The Items tab for electronic circuits, with Info open on a processing unit assembler short of circuits: four starved assemblers using 118 a minute, one starved assembler making them, and a logistic network requesting 10,050 with none available](images/items.png)
 
 # How it counts
 
