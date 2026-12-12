@@ -15,7 +15,7 @@ A Factorio mod, planned Dec 8, 2026: for every crafting machine, whether it is w
 - `settings.lua`: the map setting `factory-stats-samples-per-tick` (default 20).
 - `tests/`: `python tests/run_tests.py` (lupa, Lua 5.2) runs `test_model.lua` (ring, schedules, figures, productivity, recipe changes, the report, a memory estimate: about 14 MB in Lua at 10,000 machines), the Machines tab's list, compiles every Lua file, and runs `probe_smoke.py`, which dry-runs the probe, 20 minutes of the data layer's game adapter, and the window (open, Info, Show, sort, filters, refresh, close) against a small fake game.
 - `tools/package.py` builds `dist/factory-stats_<version>.zip` (`--draft` without the thumbnail check): `devtools.lua` becomes a stub returning `{}`, and the development modules (`kit`, `scenes`, `probe`, `stress`, `stats/report`, `perfcheck`) are left out. Add new development-only modules to its `DEV_MODULES`.
-- `docs/` holds the spec and `portal.md`, the mod portal page's description (paste it into the portal; it must stand alone, since there is no public repo). Its screenshots are in `docs/images/` (the user's, Dec 12, 2026); on the portal each `images/...` link becomes the URL of the same picture uploaded to the mod's gallery.
+- `docs/` holds the spec and `portal.md`, the mod portal page's description (paste it into the portal; it must stand alone). Its screenshots are in `docs/images/` (the user's, Dec 12, 2026); on the portal each `images/...` link becomes the URL of the same picture uploaded to the mod's gallery.
 - `tools/thumbnail.py` draws `factory-stats/thumbnail.png` (144 x 144) from the base game's assembling machine icon and the window's state colours.
 
 ## Target and rules
@@ -27,7 +27,7 @@ A Factorio mod, planned Dec 8, 2026: for every crafting machine, whether it is w
 - Player features live in the GUI, never in chat commands. Commands are for development only.
 - No dependency on Ratio Combinator or Railnet Health; adapt their code instead (spec section 9).
 - Keep documents as local Markdown in `docs/`.
-- Local only: no GitHub repo and no push until the user asks (decided Dec 8, 2026).
+- On GitHub since Dec 12, 2026: https://github.com/stonecodemonkey/factorio-factory-stats (public, MIT, branch `main`). Push only when the user asks; tag releases `v<version>`.
 - The units are machines and items, never recipes: a recipe is a column and a filter (spec section 6, decided Dec 8, 2026).
 - Check API facts at https://lua-api.factorio.com/latest/ and confirm anything undocumented with an in-game probe built by command.
 - `require` only at the top of a file: Factorio refuses it inside an event or command.
