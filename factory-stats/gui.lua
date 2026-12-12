@@ -48,9 +48,16 @@ local function pct(x)
   return string.format("%d%%", math.floor(x * 100 + 0.5))
 end
 
+-- A whole number with thousands separators: 87818 -> "87,818".
+local function int(n)
+  local s = string.format("%d", math.floor(n + 0.5))
+  local sign, digits = s:match("^(-?)(%d+)$")
+  return sign .. digits:reverse():gsub("(%d%d%d)", "%1,"):reverse():gsub("^,", "")
+end
+
 local function rate(x)
   if not x then return "–" end
-  if x >= 100 then return string.format("%.0f", x) end
+  if x >= 100 then return int(x) end
   if x >= 10 then return string.format("%.1f", x) end
   return string.format("%.2f", x)
 end
@@ -118,6 +125,12 @@ end
 ---------------------------------------------------------------------------
 -- The table
 ---------------------------------------------------------------------------
+-- A small icon button, the same height as a line of text.
+local function icon_button(parent, name, sprite, tooltip, tags)
+  return parent.add({ type = "sprite-button", name = name, sprite = sprite, tooltip = tooltip, tags = tags,
+    style = "mini_button_aligned_to_text_vertically" })
+end
+
 local HEADS = {
   { key = "machine", caption = { "fs.col-machine" } },
   { key = "recipe", caption = { "fs.col-recipe" } },
@@ -154,9 +167,11 @@ end
 local function add_row(t)
   local cell = t.add({ type = "flow", direction = "horizontal" })
   cell.style.vertical_align = "center"
+  -- Buttons first, so they line up whatever the name's length (a mini button is too narrow
+  -- for a caption: "Info" showed as "I.", in game Dec 12, 2026).
+  icon_button(cell, "fs_show", "utility/search", { "fs.show-tooltip" })
+  icon_button(cell, "fs_info_button", "utility/list_view", { "fs.info-tooltip" })
   cell.add({ type = "label", name = "fs_name" }).style.minimal_width = 170
-  cell.add({ type = "button", name = "fs_show", caption = { "fs.show" }, tooltip = { "fs.show-tooltip" }, style = "mini_button_aligned_to_text_vertically" })
-  cell.add({ type = "button", name = "fs_info_button", caption = { "fs.info" }, tooltip = { "fs.info-tooltip" }, style = "mini_button_aligned_to_text_vertically" })
   t.add({ type = "label" }).style.minimal_width = 160
   t.add({ type = "label" }).style.minimal_width = 110
   t.add({ type = "label" })
@@ -336,9 +351,11 @@ end
 local function add_item_row(t)
   local cell = t.add({ type = "flow", direction = "horizontal" })
   cell.style.vertical_align = "center"
+  -- Buttons first, so they line up whatever the name's length (a mini button is too narrow
+  -- for a caption: "Info" showed as "I.", in game Dec 12, 2026).
+  icon_button(cell, "fs_show", "utility/search", { "fs.show-tooltip" })
+  icon_button(cell, "fs_info_button", "utility/list_view", { "fs.info-tooltip" })
   cell.add({ type = "label", name = "fs_name" }).style.minimal_width = 170
-  cell.add({ type = "button", name = "fs_show", caption = { "fs.show" }, tooltip = { "fs.show-tooltip" }, style = "mini_button_aligned_to_text_vertically" })
-  cell.add({ type = "button", name = "fs_info_button", caption = { "fs.info" }, tooltip = { "fs.info-tooltip" }, style = "mini_button_aligned_to_text_vertically" })
   t.add({ type = "label" }).style.minimal_width = 160
   t.add({ type = "label" }).style.minimal_width = 70
   t.add({ type = "label" }).style.minimal_width = 50
@@ -519,14 +536,13 @@ local function render_logistics(parent, st)
     cell.style.vertical_align = "center"
     label(cell, r.mine and { "fs.logi-this-machine", tostring(r.id) } or { "fs.logi-id", tostring(r.id) })
     if r.x then
-      cell.add({ type = "button", caption = { "fs.show" }, tooltip = { "fs.logi-show-tooltip" }, style = "mini_button_aligned_to_text_vertically",
-        tags = { fs = "show-at", x = r.x, y = r.y, surface = st.surface } })
+      icon_button(cell, nil, "utility/search", { "fs.logi-show-tooltip" }, { fs = "show-at", x = r.x, y = r.y, surface = st.surface })
     end
     -- The network's count is net of items already promised to robots, so it can go below 0: none free.
-    label(t, tostring(math.max(0, r.available)))
-    label(t, tostring(r.flight))
-    label(t, tostring(r.requested))
-    label(t, tostring(r.chests))
+    label(t, int(math.max(0, r.available)))
+    label(t, int(r.flight))
+    label(t, int(r.requested))
+    label(t, int(r.chests))
   end
 end
 
@@ -612,7 +628,7 @@ local function render_info(player, st, body)
   local e = m and m.e
   if not (e and e.valid) then
     label(top, { "fs.gone" })
-    top.add({ type = "button", caption = { "fs.info-close" }, tags = { fs = "info-close" }, style = "mini_button_aligned_to_text_vertically" })
+    top.add({ type = "button", caption = { "fs.info-close" }, tags = { fs = "info-close" } })
     return
   end
   local proto = prototypes.entity[e.name]
@@ -624,8 +640,8 @@ local function render_info(player, st, body)
   sl.style.font_color = COLOR[state] or COLOR.grey
   local gap = top.add({ type = "empty-widget" })
   gap.style.horizontally_stretchable = true
-  top.add({ type = "button", caption = { "fs.show" }, tags = { fs = "show", unit = st.selected }, style = "mini_button_aligned_to_text_vertically" })
-  top.add({ type = "button", caption = { "fs.info-close" }, tags = { fs = "info-close" }, style = "mini_button_aligned_to_text_vertically" })
+  top.add({ type = "button", caption = { "fs.show" }, tooltip = { "fs.show-tooltip" }, tags = { fs = "show", unit = st.selected } })
+  top.add({ type = "button", caption = { "fs.info-close" }, tags = { fs = "info-close" } })
 
   local name, quality, recipe = collect.recipe_of(e)
   if not name then

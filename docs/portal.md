@@ -16,11 +16,11 @@ Every assembler, furnace, chemical plant, foundry, electromagnetic plant, biocha
 * **Performance:** crafts made against its rated speed while it was working.
 * **Crafts a minute**, productivity included.
 
-Sort by any column; the most starved machines come first. Filter by state now, machine, recipe, ingredient and quality, and read the totals for whatever the filters leave. **Show** takes you to the machine in remote view.
+Sort by any column (the most starved machines come first until you choose another). Filter by state now, machine, recipe, ingredient and quality, and read the totals for whatever the filters leave. The magnifier (**Show**) takes you to the machine in remote view.
 
-**Info** reads a machine at that moment: each ingredient it holds, what one craft needs and how fast it uses it, with the ones it's short of marked. Click an ingredient to see where it goes.
+The list button (**Info**) reads a machine at that moment: each ingredient it holds, what one craft needs and how fast it uses it, with the ones it's short of marked. Click an ingredient to see where it goes.
 
-![The Machines tab on Vulcanus: 2,720 machines over the last hour, each with its state now, availability, a working, starved and blocked bar, performance and crafts a minute](images/machines.png)
+![The Machines tab on Vulcanus: 1,790 machines over the last hour, each with its state now, availability, a working, starved and blocked bar, performance and crafts a minute](images/machines.png)
 
 # Items tab
 
@@ -30,9 +30,9 @@ Pick an item (at any quality) or a fluid:
 * **Makers:** every machine that made it, the same way.
 * **Logistic networks:** what each one holds, what robots are bringing, and what requester and buffer chests ask for and how many chests ask. The starved machine's own network comes first.
 
-Below, iron plates over the last hour: one assembler making electronic circuits used 131 a minute and was starved most of the time. Ten electric furnaces made only 40.9 a minute between them, and they were starved too, so the shortage is further up the line, in the ore. The logistic networks have no plates to spare.
+Below, electronic circuits over the last hour: four assemblers used 115 a minute, and all of it came from one assembler that was starved most of the time itself. So adding circuit consumers won't help; the shortage is further up the line, in what the circuit maker needs. One logistic network has 4 chests asking for 10,050 circuits and none available.
 
-![The Items tab for iron plates: an assembler using 131 a minute, ten starved furnaces making 40.9 a minute, and two logistic networks with none available](images/items.png)
+![The Items tab for electronic circuits: four starved assemblers using 115 a minute, one starved assembler making them, and a logistic network requesting 10,050 with none available](images/items.png)
 
 # How it counts
 
