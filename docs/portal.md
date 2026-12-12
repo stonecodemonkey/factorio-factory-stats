@@ -4,7 +4,7 @@ Factory Stats watches every crafting machine on every surface and tells you how 
 
 Open it from the **Factory Stats** button on the shortcut bar.
 
-![The Factory Stats button on the shortcut bar](images/shortcut.png)
+![The Factory Stats button on the shortcut bar](https://raw.githubusercontent.com/stonecodemonkey/factorio-factory-stats/v1.0.0/docs/images/shortcut.png)
 
 # Machines tab
 
@@ -22,7 +22,7 @@ The list button (**Info**) reads a machine at that moment: each ingredient it ho
 
 Below, the 692 machines working on Vulcanus right now, most starved over the last hour first. The electronic circuit assembler in the third row comes up again in the Items tab.
 
-![The Machines tab on Vulcanus filtered to machines working now and sorted by starved: each row with its state now, availability, a working, starved and blocked bar, performance and crafts a minute](images/machines.png)
+![The Machines tab on Vulcanus filtered to machines working now and sorted by starved: each row with its state now, availability, a working, starved and blocked bar, performance and crafts a minute](https://raw.githubusercontent.com/stonecodemonkey/factorio-factory-stats/v1.0.0/docs/images/machines.png)
 
 # Items tab
 
@@ -34,7 +34,7 @@ Pick an item (at any quality) or a fluid:
 
 Below, Info on a processing unit assembler shows it is short of electronic circuits: it holds 13 and a craft needs 20. The Items tab for circuits shows why. Four assemblers used 118 a minute over the last hour, and all of it came from one assembler that was starved most of the time itself, so the shortage is further up the line, in what the circuit maker needs. One logistic network has 4 chests asking for 10,050 circuits and none available.
 
-![The Items tab for electronic circuits, with Info open on a processing unit assembler short of circuits: four starved assemblers using 118 a minute, one starved assembler making them, and a logistic network requesting 10,050 with none available](images/items.png)
+![The Items tab for electronic circuits, with Info open on a processing unit assembler short of circuits: four starved assemblers using 118 a minute, one starved assembler making them, and a logistic network requesting 10,050 with none available](https://raw.githubusercontent.com/stonecodemonkey/factorio-factory-stats/v1.0.0/docs/images/items.png)
 
 # How it counts
 
