@@ -57,7 +57,7 @@ Bottleneck and its forks mark machines that are starved or blocked *right now*, 
 * **Manufacturing only:** crafting machines and what their recipes use. Labs, turrets, construction and belts aren't counted, and neither is fuel: what boilers, reactors, heating towers and burner machines burn isn't a consumer in the Items tab.
 * **No recyclers.** Their recipe changes with every item they take, so their figures would keep starting afresh, and recycler farms would crowd the lists. Items they make on Fulgora don't appear as made.
 * Multiplayer: each player has their own window.
-* Requires Factorio 2.1 and Space Age.
+* Requires Factorio 2.1. Works with or without Space Age.
 * No keybinding: use the shortcut-bar button.
 
 # Map setting

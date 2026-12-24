@@ -1,4 +1,8 @@
 ---------------------------------------------------------------------------------------------------
+Version: 1.0.1
+  Changes:
+    - Space Age is no longer required: the mod works in the base game too.
+---------------------------------------------------------------------------------------------------
 Version: 1.0.0
   Major Features:
     - Factory Stats: for every crafting machine, how much of its time it spends working, starved (waiting for an ingredient) or blocked (waiting for its output to be taken), and where a starved ingredient goes. Open it from the shortcut bar.

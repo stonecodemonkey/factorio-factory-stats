@@ -1,6 +1,6 @@
 # Factory Stats
 
-A Factorio 2.1 mod (Space Age) that answers two questions the game can't: **is each crafting machine working, starved or blocked, and for how long?** and **when a machine is starved, where is its ingredient going?**
+A Factorio 2.1 mod, with or without Space Age, that answers two questions the game can't: **is each crafting machine working, starved or blocked, and for how long?** and **when a machine is starved, where is its ingredient going?**
 
 It treats every crafting machine as a workstation: its idle time is either a supply problem (starved: waiting for an ingredient) or a downstream problem (blocked: waiting for its output to be taken). Every row has a Show button (the magnifier) that takes you to the machine.
 

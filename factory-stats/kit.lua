@@ -9,7 +9,7 @@ local EQUIPMENT = {
   { "fusion-reactor-equipment", 2 },
   { "exoskeleton-equipment", 4 },
   { "personal-roboport-mk2-equipment", 4 },
-  { "battery-mk3-equipment", 8 },
+  { "battery-mk3-equipment", 8, "battery-mk2-equipment" },
 }
 
 -- Robots and radars are legendary; everything else built stays normal quality, like a player's factory.
@@ -31,7 +31,13 @@ local ITEMS = {
   { "deconstruction-planner", 1 },
 }
 
+-- The base game without Space Age has no mech armor, no battery MK3 and no foundry, and
+-- without the Quality mod no legendary: fall back to what exists, skip the rest.
+local function exists(name) return prototypes.item[name] ~= nil end
+
 function M.give(player)
+  local q = prototypes.quality[QUALITY] and QUALITY or "normal"
+  local armor_name = exists("mech-armor") and "mech-armor" or "power-armor-mk2"
   if not player.character then
     player.print("Factory Stats kit: you need a character. Leave remote view or the map editor first.")
     return false
@@ -42,26 +48,29 @@ function M.give(player)
   local main = player.get_inventory(defines.inventory.character_main)
   local armor, worn = nil, false
   if armor_inv and armor_inv.is_empty() then
-    armor_inv.insert({ name = "mech-armor", quality = QUALITY })
+    armor_inv.insert({ name = armor_name, quality = q })
     armor, worn = armor_inv[1], true
-  elseif main.insert({ name = "mech-armor", quality = QUALITY }) > 0 then
-    armor = main.find_item_stack({ name = "mech-armor", quality = QUALITY })
+  elseif main.insert({ name = armor_name, quality = q }) > 0 then
+    armor = main.find_item_stack({ name = armor_name, quality = q })
   end
   local placed, wanted = 0, 0
   if armor and armor.valid_for_read then
     local grid = armor.grid or armor.create_grid()
     for _, eq in ipairs(EQUIPMENT) do
-      for _ = 1, eq[2] do
+      local name = prototypes.equipment[eq[1]] and eq[1] or eq[3]
+      for _ = 1, name and eq[2] or 0 do
         wanted = wanted + 1
-        if grid.put({ name = eq[1], quality = QUALITY }) then placed = placed + 1 end
+        if grid.put({ name = name, quality = q }) then placed = placed + 1 end
       end
     end
   end
 
   local missing = {}
   for _, it in ipairs(ITEMS) do
-    local got = player.insert({ name = it[1], count = it[2], quality = it[3] or "normal" })
-    if got < it[2] then missing[#missing + 1] = it[1] .. " x" .. (it[2] - got) end
+    if exists(it[1]) then
+      local got = player.insert({ name = it[1], count = it[2], quality = it[3] and q or "normal" })
+      if got < it[2] then missing[#missing + 1] = it[1] .. " x" .. (it[2] - got) end
+    end
   end
 
   -- Very fast robots for test saves (+5000% speed, with the battery to match). Only ever raised.
@@ -71,8 +80,8 @@ function M.give(player)
 
   storage.kitted = storage.kitted or {}
   storage.kitted[player.index] = true
-  player.print(string.format("Factory Stats kit: legendary mech armor%s (%d of %d legendary equipment fitted), 100 legendary construction robots (51x faster), 10 legendary radars, and building supplies.",
-    worn and ", worn" or " in your inventory", placed, wanted))
+  player.print(string.format("Factory Stats kit: %s %s%s (%d of %d %s equipment fitted), 100 %s construction robots (51x faster), and building supplies.",
+    q, armor_name, worn and ", worn" or " in your inventory", placed, wanted, q, q))
   if #missing > 0 then player.print("Factory Stats kit: no room for " .. table.concat(missing, ", ")) end
   return true
 end
